@@ -85,11 +85,14 @@ var Sync = (function () {
     return copyOf(o);
   }
 
+  /* 아직 아무것도 정하지 않은 기록 */
+  function blank(s) { return !s.missions.length && !s.events.length && !s.goalDone && !s.kids.k1.partner && !s.kids.k2.partner; }
+
   /* ---- 연결 코드: 배포 번호.열쇠 ---- */
   function parseCode(text) { var r = /([A-Za-z0-9_-]{30,})\.([a-z0-9]{32,})\s*$/.exec(String(text)); return r ? { id: r[1], key: r[2] } : null; }
 
   /* ---- 맞추기 ----
-     o: load, save(메타) / get, apply(기록) / ready(지금 화면을 바꿔도 되는지) / paused / send(연결, 요청, 답) / changed */
+     o: load, save(메타) / beacon(나가면서 보내기, 답은 못 받는다) / get, apply(기록) / ready(지금 화면을 바꿔도 되는지) / paused / send(연결, 요청, 답) / changed */
   function create(o) {
     var meta = o.load(), busy = false, again = false, status = { error: '', at: 0 };
     function tell(err) { status.error = err || ''; if (!err) { status.at = Date.now(); } if (o.changed) { o.changed(); } }
@@ -98,16 +101,19 @@ var Sync = (function () {
     function take(r, b) { /* 시트의 기록을 합친다 */
       var now = o.get();
       if (!o.ready()) { return false; }
+      if (!b && blank(r.state)) { b = r.state; } /* 빈 시트가 이 기기의 기록을 지우지 않게 */
       o.apply(merge(b, now, r.state)); meta.base = r.state; meta.rev = r.rev; meta.pend = null; o.save(meta);
       again = !same(o.get(), meta.base); return true;
     }
+    function request() {
+      if (!meta.fresh && !meta.pend && !same(o.get(), meta.base)) { meta.pend = { id: bodyId(), state: copyOf(o.get()) }; o.save(meta); }
+      return meta.pend ? { op: 'put', rev: meta.rev, id: meta.pend.id, state: meta.pend.state } : { op: 'get', rev: meta.rev };
+    }
     function run() {
-      var conf = meta, body;
+      var conf = meta;
       if (!meta || busy || o.paused()) { return; }
       busy = true; again = false;
-      if (!meta.fresh && !meta.pend && !same(o.get(), meta.base)) { meta.pend = { id: bodyId(), state: copyOf(o.get()) }; o.save(meta); }
-      body = meta.pend ? { op: 'put', rev: meta.rev, id: meta.pend.id, state: meta.pend.state } : { op: 'get', rev: meta.rev };
-      o.send(conf, body, function (err, r) {
+      o.send(conf, request(), function (err, r) {
         if (meta !== conf) { busy = false; return; } /* 그사이 연결을 끊었다 */
         if (err || !r || r.error) { done(err || (r && r.error) || 'bad'); return; }
         if (r.ok) { meta.base = meta.pend.state; meta.rev = r.rev; meta.pend = null; o.save(meta); again = !same(o.get(), meta.base); }
@@ -118,11 +124,13 @@ var Sync = (function () {
     }
     return {
       run: run,
+      /* 앱을 나가는 순간. 답을 못 받으니 보낸 것은 pend로 남고, 다음에 같은 번호로 다시 보내 확인한다 */
+      flush: function () { var body; if (meta && !busy && !o.paused()) { body = request(); if (body.op === 'put') { o.beacon(meta, body); } } },
       on: function () { return !!meta; },
       conf: function () { return meta && { id: meta.id, key: meta.key }; },
       status: function () { return status; },
       waiting: function () { return !!meta && !meta.fresh && !same(o.get(), meta.base); },
-      probe: function (conf, cb) { o.send(conf, { op: 'get', rev: 0 }, function (err, r) { err = err || (r ? r.error : 'bad'); cb(err || null, !err && !!r.state); }); },
+      probe: function (conf, cb) { o.send(conf, { op: 'get', rev: 0 }, function (err, r) { err = err || (r ? r.error : 'bad'); cb(err || null, !err && !!r.state && !blank(r.state)); }); },
       connect: function (conf, cb) {
         this.probe(conf, function (err, some) {
           if (err) { cb(err); return; }

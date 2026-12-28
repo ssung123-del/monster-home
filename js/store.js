@@ -31,6 +31,10 @@ var Store = (function () {
       x.onerror = x.ontimeout = x.onabort = function () { end('net'); };
       x.send(JSON.stringify(b));
     },
+    beacon: function (conf, body) {
+      var k, b = { key: conf.key }; for (k in body) { if (body.hasOwnProperty(k)) { b[k] = body[k]; } }
+      try { navigator.sendBeacon('https://script.google.com/macros/s/' + conf.id + '/exec', JSON.stringify(b)); } catch (e) { /* 다음에 열 때 보낸다 */ }
+    },
     /* 시험 도구를 쓰기 직전 상태 */
     loadTest: function () { return read('before-test'); },
     saveTest: function (state) { return write('before-test', state); }

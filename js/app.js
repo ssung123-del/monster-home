@@ -50,7 +50,7 @@
   function save() {
     var ok = Store.save(state);
     if (ok === saveFailed) { saveFailed = !ok; }
-    if (sync && sync.on()) { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1500); }
+    if (sync && sync.on()) { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
     return ok;
   }
   function saveDraft(k, v) { if (v === null || v === '') { delete drafts[k]; } else { drafts[k] = v; } Store.saveDrafts(drafts); }
@@ -417,7 +417,7 @@
   function syncNow() { lastSync = Date.now(); sync.run(); }
   function startSync() {
     sync = Sync.create({
-      load: Store.loadSync, save: Store.saveSync, send: Store.send, ready: safe,
+      load: Store.loadSync, save: Store.saveSync, send: Store.send, beacon: Store.beacon, ready: safe,
       paused: function () { return !!Store.loadTest(); },
       get: function () { return state; },
       apply: function (s) {
@@ -567,7 +567,8 @@
   });
   document.addEventListener('touchstart', touch, { passive: true });
   window.addEventListener('scroll', touch, { passive: true });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { lastSync = 0; tick(); } });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { if (sync) { sync.flush(); } } else { lastSync = 0; tick(); } });
+  window.addEventListener('pagehide', function () { if (sync) { sync.flush(); } });
   window.addEventListener('pageshow', function () { if (state) { tick(); } });
   var shape = narrow() + '' + tall();
   window.addEventListener('resize', function () { if (narrow() + '' + tall() !== shape) { shape = narrow() + '' + tall(); if (['evo', 'name', 'admin', 'pin'].indexOf(ui.view) < 0) { render(); } } });
