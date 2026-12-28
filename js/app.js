@@ -1,0 +1,519 @@
+/* 화면. 계산은 Rules, 입력 해석은 Bulk, 저장은 Store가 맡는다. ES5. */
+(function () {
+  var R = Rules, IDLE_MS = 3 * 60 * 1000;
+  var WEEK = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+  var SAY = {
+    bean: ['영차! 힘이 솟는다!', '쿵쿵! 멋지다!', '나도 같이 뛸래!', '으라차차!'],
+    cloud: ['몽실몽실 기분 좋아.', '오늘 밤 꿈이 포근하겠다.', '둥실, 잘했어.', '하암, 뿌듯해.'],
+    sock: ['착! 제자리!', '깔끔해서 신난다!', '짝짝, 잘했어!', '폴짝! 하나 끝!'],
+    hog: ['쓱쓱, 하나 완성!', '척척박사 되겠는걸?', '별표 하나 그려 줄게.', '집중하는 모습 최고!'],
+    brush: ['반짝반짝!', '보글보글, 상쾌해!', '치카치카 신난다!', '빛이 난다, 빛이 나!'],
+    moth: ['다음 이야기가 궁금해!', '팔랑! 한 장 넘어갔다.', '오늘 이야기도 멋져.', '책갈피 꽂아 둘게.']
+  };
+  var EXAMPLE = {
+    missions: '둘 다, 아침, 아침 먹고 양치하기, 양치, 매일\n둘 다, 낮, 책 20분 읽기, 독서, 매일\n첫째, 낮, 숙제하기, 공부, 평일\n둘째, 낮, 줄넘기 50번, 운동, 월수금\n둘 다, 저녁, 내 방 정리, 정리, 화목토일\n둘 다, 저녁, 9시 반에 잠자리 눕기, 잠자리, 매일',
+    events: '아빠, 19:00, 회의, 1/5\n첫째, 16:00, 축구, 월수\n온 가족, 종일, 할머니 댁, 1/10'
+  };
+  var state, drafts, today, ui = { view: 'home' }, last = Date.now(), timers = [], shownMinute = '', saveFailed = false, toastTimer = null;
+  var app = document.getElementById('app'), modalBox = document.getElementById('modal'), toastBox = document.getElementById('toast');
+
+  /* ---------------- 도우미 ---------------- */
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  function el(id) { return document.getElementById(id); }
+  function species(id) { var i; for (i = 0; i < MONSTERS.length; i++) { if (MONSTERS[i].id === id) { return MONSTERS[i]; } } return null; }
+  function nameOf(who) { return who === 'all' ? '온 가족' : who === 'both' ? '둘 다' : state.settings.names[who]; }
+  function nick(id, m) { return m.name || species(id).stages[m.stage - 1].name; }
+  /* 받침에 맞는 조사: 거품치카로, 태산콩으로 */
+  function withRo(w) { var j = (w.charCodeAt(w.length - 1) - 0xAC00) % 28; return w + (j === 0 || j === 8 ? '로' : '으로'); }
+  function narrow() { return window.innerWidth < 700; }
+  function tall() { return window.innerHeight >= 730 && window.innerWidth > 900; }
+  function still() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  function later(fn, ms) { var t = setTimeout(fn, ms); timers.push(t); return t; }
+  function copyOf(x) { return JSON.parse(JSON.stringify(x)); }
+  function dateText(key) { var d = R.toDate(key); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + WEEK[d.getDay()]; }
+  function clockText(d) { var h = d.getHours(), m = d.getMinutes(); return (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m; }
+  /* 그림의 k는 도안 한 칸이 몇 픽셀인지다. 크기는 도안 칸 기준이라 해상도가 올라가도 그대로다 */
+  function sized(art, opt, scale) {
+    var k = art.k || 1;
+    return monsterSvg(art, opt || {}).replace('<svg ', '<svg width="' + (art.rows[0].length / k + 2) * scale + '" height="' + (art.rows.length / k + 2) * scale + '" ');
+  }
+  function sprite(id, stage, scale, opt) { return sized(species(id).stages[stage - 1], opt, scale); }
+  function foot(cells, scale, svg) { return '<span class="foot" style="width:' + (cells + 2) * scale + 'px">' + svg + '</span>'; }
+  function cells(id, stage) { var s = species(id).stages[stage - 1]; return s.rows.length / s.k; }
+  function monster(id, m, scale) { return sprite(id, m.stage, scale, { gold: m.gold ? '#ffc21a' : null, label: nick(id, m) }); }
+  function pix(p, scale, opt) { return sized(p, opt, scale); }
+  function btn(act, label, o) {
+    o = o || {};
+    return '<button type="button" class="btn ' + (o.cls || '') + '" data-act="' + act + '"' + (o.a !== undefined ? ' data-a="' + esc(o.a) + '"' : '') + (o.b !== undefined ? ' data-b="' + esc(o.b) + '"' : '') +
+      (o.off ? ' disabled' : '') + (o.attr || '') + '>' + label + '</button>';
+  }
+  function save() {
+    var ok = Store.save(state);
+    if (ok === saveFailed) { saveFailed = !ok; }
+    return ok;
+  }
+  function saveDraft(k, v) { if (v === null || v === '') { delete drafts[k]; } else { drafts[k] = v; } Store.saveDrafts(drafts); }
+  function draft(k, d) { return drafts.hasOwnProperty(k) ? drafts[k] : d; }
+  function toast(t) {
+    toastBox.textContent = t; toastBox.className = 'on';
+    if (toastTimer) { clearTimeout(toastTimer); }
+    toastTimer = setTimeout(function () { toastBox.className = ''; }, 3500);
+  }
+  function roof() {
+    return '<div class="roof" aria-hidden="true"><i></i><b></b><i></i></div>';
+  }
+  function bar(ratio, extra, label) {
+    var a = Math.max(0, Math.min(100, ratio * 100)), b = Math.max(0, Math.min(100 - a, (extra || 0) * 100));
+    return '<span class="bar" role="img" aria-label="' + esc(label) + '"><i style="width:' + a + '%"></i><i class="wait" style="width:' + b + '%"></i></span>';
+  }
+  function eventList(list, showWho) {
+    var now = new Date(), t = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+    return '<ul class="events">' + list.map(function (e) {
+      return '<li' + (e.time && e.time < t ? ' class="past"' : '') + '><b>' + (e.time || '종일') + '</b><span>' + (showWho && e.who === 'all' ? '온 가족 ' : '') + esc(e.title) + '</span></li>';
+    }).join('') + '</ul>';
+  }
+
+  /* ---------------- 화면 이동 ---------------- */
+  function clearTimers() { while (timers.length) { clearTimeout(timers.pop()); } }
+  function go(view, o) {
+    var k; clearTimers(); closeModal(); toastBox.className = '';
+    ui = { view: view };
+    for (k in o || {}) { if (o.hasOwnProperty(k)) { ui[k] = o[k]; } }
+    render(); window.scrollTo(0, 0);
+  }
+  /* 아이 화면을 열기 전에 기다리던 장면(이름 짓기, 진화)을 먼저 보여 준다 */
+  function openKid(kid, say) {
+    var k = state.kids[kid], ids, i;
+    if (!k.partner) { go('choose', { kid: kid }); return; }
+    if (k.naming) { go('name', { kid: kid }); return; }
+    ids = [k.partner].concat(Object.keys(k.monsters));
+    for (i = 0; i < ids.length; i++) { if (R.pendingEvo(k.monsters[ids[i]])) { go('evo', { kid: kid, id: ids[i] }); return; } }
+    go('kid', { kid: kid, say: say });
+  }
+  function render() {
+    var a = document.activeElement, key = a && a.getAttribute && a.getAttribute('data-act') ? [a.getAttribute('data-act'), a.getAttribute('data-a'), a.getAttribute('data-b')].join('~') : null, all, i, b;
+    app.className = 'v-' + ui.view;
+    app.innerHTML = (saveFailed ? '<p class="alarm" role="alert">지금은 저장이 되지 않아요. 사파리의 개인정보 보호 모드를 끄고 다시 열어 주세요.</p>' : '') + VIEWS[ui.view]();
+    if (AFTER[ui.view]) { AFTER[ui.view](); }
+    if (key) {
+      all = app.querySelectorAll('[data-act]');
+      for (i = 0; i < all.length; i++) { b = all[i]; if ([b.getAttribute('data-act'), b.getAttribute('data-a'), b.getAttribute('data-b')].join('~') === key) { try { b.focus({ preventScroll: true }); } catch (e) { /* 무시 */ } break; } }
+    }
+  }
+  function top(title, right) { return '<header class="top">' + btn('home', '홈으로') + '<h1>' + title + '</h1><div class="right">' + (right || '') + '</div></header>'; }
+
+  /* ---------------- 묻는 창 ---------------- */
+  var modalBack = null;
+  function openModal(m) {
+    modalBack = document.activeElement; ui.modal = m;
+    modalBox.innerHTML = '<div class="shade"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mt"><h2 id="mt">' + m.title + '</h2>' + (m.art || '') + (m.body ? '<p>' + m.body + '</p>' : '') +
+      '<div class="row">' + btn('modal-no', m.no || '그만두기') + btn('modal-yes', m.yes, { cls: m.danger ? 'danger' : 'main' }) + '</div></div></div>';
+    modalBox.querySelector('[data-act="modal-no"]').focus();
+  }
+  function closeModal() { ui.modal = null; modalBox.innerHTML = ''; if (modalBack && modalBack.focus && document.body.contains(modalBack)) { modalBack.focus(); } modalBack = null; }
+
+  var VIEWS = {}, AFTER = {}, ACT = {};
+
+  /* ---------------- 1. 홈 ---------------- */
+  function kidCard(kid) {
+    var k = state.kids[kid], rec = R.getRec(state, kid, today), m = k.partner && k.monsters[k.partner], done, total, next = null, i, line, alertText = '', pips = '', scale = narrow() ? 4 : tall() ? 8 : 7;
+    if (!m) {
+      return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-hog"><span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand">' + foot(PIXELS.egg[0].rows[0].length / 2, narrow() ? 4 : 7, pix(PIXELS.egg[0], narrow() ? 4 : 7)) + '</span><span class="card"><b>첫 짝꿍을 골라요</b><span class="next">눌러서 몬스터를 만나 보세요</span></span></span></button>';
+    }
+    done = R.doneCount(rec); total = rec.list.length;
+    for (i = 0; i < total; i++) { pips += '<i' + (i < done ? ' class="on"' : '') + '></i>'; if (!next && !rec.checks[R.keyOf(rec.list[i])]) { next = rec.list[i]; } }
+    if (!total) { line = '오늘은 미션이 없어요'; }
+    else if (rec.approved) { line = '오늘 확인까지 끝났어요'; }
+    else if (!next) { line = '다 했어요! 확인을 기다려요'; }
+    else { line = '<em>다음</em> ' + esc(next.title); }
+    if (k.naming) { alertText = '이름을 지어 주세요'; }
+    else if (Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { alertText = '두근두근, 변하려고 해요'; }
+    else if (R.eggReady(k)) { alertText = '알이 깨어나려고 해요'; }
+    return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '"><span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand' + (alertText ? ' throb' : '') + '">' + foot(cells(k.partner, m.stage), scale, monster(k.partner, m, scale)) + '</span>' +
+      '<span class="card"><b>' + esc(nick(k.partner, m)) + '</b>' + (total ? '<span class="pips" aria-hidden="true">' + pips + '</span><span class="count">' + total + '개 중 ' + done + '개</span>' : '') + '<span class="next">' + line + '</span>' + (alertText ? '<span class="alert">' + alertText + '</span>' : '') + '</span></span></button>';
+  }
+  VIEWS.home = function () {
+    var g = state.settings.goal, wait = R.pendingGoal(state, today), got = Math.max(0, state.goalDone), all = R.eventsFor(state, 'all', today, false), reached = R.goalReached(state);
+    shownMinute = clockText(new Date());
+    return '<header class="sky"><div class="now"><b>' + shownMinute + '</b><span>' + dateText(today) + '</span></div>' +
+      '<section class="goal' + (reached ? ' reached' : '') + '"><h2>' + (reached ? '우리가 해냈어요! ' : '가족 목표: ') + esc(g.title) + '</h2>' + bar(got / g.target, wait / g.target, g.target + '개 중 ' + got + '개') + '<p><b>' + got + ' / ' + g.target + '</b>' + (wait ? '<span class="key"></span>확인 기다리는 중 ' + wait : '') + '</p></section>' +
+      btn('parent', pix(PIXELS.lock, 2) + '<span>부모</span>', { cls: 'icon' }) + '</header>' + roof() +
+      '<main class="house"><div class="rooms">' + kidCard('k1') + kidCard('k2') + '</div><section class="living"><h2 class="sr">오늘 일정</h2>' +
+      (all.length ? '<div class="note wide"><h3>온 가족</h3>' + eventList(all) + '</div>' : '') + '<div class="notes">' +
+      ['dad', 'mom', 'k1', 'k2'].map(function (w) { var l = R.eventsFor(state, w, today, false); return '<div class="note"><h3>' + esc(nameOf(w)) + '</h3>' + (l.length ? eventList(l) : '<p class="none">오늘은 일정이 없어요</p>') + '</div>'; }).join('') +
+      '</div></section></main><div class="ground"></div>' + (Store.loadTest() ? '<p class="hint">시험 중이에요. 부모 화면의 시험 도구에서 되돌릴 수 있어요.</p>' : '') +
+      (window.navigator.standalone === false && !drafts.hint ? '<div class="hint"><p>공유 버튼에서 "홈 화면에 추가"를 누르고, 홈 화면의 아이콘으로 열어 시작하세요. 여기에 쌓은 기록은 홈 화면 앱으로 옮겨지지 않아요.</p>' + btn('hint', '알겠어요') + '</div>' : '');
+  };
+  ACT.home = function () { go('home'); };
+  ACT.kid = function (a) { openKid(a); };
+  ACT.parent = function () { go('pin', { next: 'parent' }); };
+  ACT.hint = function () { saveDraft('hint', '1'); render(); };
+
+  /* ---------------- 2. 첫 몬스터 고르기 ---------------- */
+  VIEWS.choose = function () {
+    return top(esc(nameOf(ui.kid)) + '의 첫 짝꿍') + '<p class="lead">어떤 루틴을 함께 키워 볼까요? 마음에 드는 몬스터를 골라 주세요.</p><div class="six">' + R.IDS.map(function (id) {
+      var s = species(id);
+      return '<button type="button" class="pick" data-act="pick" data-a="' + id + '"><span class="wall w-' + id + '"><span class="sign">' + s.routine + '</span><span class="stand">' + foot(16, 6, sprite(id, 1, 6)) + '</span></span><span class="cap"><b>' + s.stages[0].name + '</b><span>' + s.stages[0].desc + '</span></span></button>';
+    }).join('') + '</div>';
+  };
+  ACT.pick = function (id) {
+    var s = species(id);
+    openModal({ title: s.stages[0].name + ', 나의 첫 짝꿍!', art: '<div class="art">' + sprite(id, 1, 6) + '</div>', body: s.routine + ' 미션을 할 때마다 자라요. 이 친구와 시작할까요?', no: '더 볼래요', yes: '좋아요', act: function () {
+      R.choosePartner(state, ui.kid, id, '', today); state.kids[ui.kid].naming = id; save(); openKid(ui.kid);
+    } });
+  };
+
+  /* ---------------- 이름 짓기 ---------------- */
+  VIEWS.name = function () {
+    var id = state.kids[ui.kid].naming, base = species(id).stages[state.kids[ui.kid].monsters[id].stage - 1];
+    return '<div class="stage"><h1>' + base.name + '</h1><div class="hero hop">' + foot(16, narrow() ? 8 : 10, sprite(id, 1, narrow() ? 8 : 10)) + '</div><p>' + base.desc + '</p><label for="nm">이름을 지어 주세요</label><input id="nm" type="text" maxlength="10" autocomplete="off" data-draft="name:' + ui.kid + '" placeholder="' + base.name + '" value="' + esc(draft('name:' + ui.kid, '')) + '">' + btn('name-ok', '이 이름으로 할래요', { cls: 'main' }) + '</div>';
+  };
+  ACT['name-ok'] = function () {
+    var k = state.kids[ui.kid], id = k.naming;
+    k.monsters[id].name = el('nm').value.replace(/\s+/g, ' ').trim().slice(0, 10); k.naming = null;
+    saveDraft('name:' + ui.kid, null); save(); openKid(ui.kid, '반가워! 앞으로 잘 부탁해.');
+  };
+
+  /* ---------------- 3. 아이 화면 ---------------- */
+  function shardBox(kid) {
+    var k = state.kids[kid], cost = R.eggCost(k), have = Math.max(0, Math.min(cost, k.shards)), i, out = '';
+    if (!R.missing(k).length) { return '<section class="shards"><p><b>몬스터를 모두 모았어요</b></p></section>'; }
+    if (R.eggReady(k)) { return '<section class="shards ready"><span class="throb">' + pix(PIXELS.egg[0], 3) + '</span><p><b>알이 완성됐어요</b></p>' + btn('egg', '알 깨우기', { a: kid, cls: 'main' }) + '</section>'; }
+    for (i = 0; i < cost; i++) { out += '<i>' + pix(PIXELS.shard, 2, i < have ? {} : { shadow: '#d9c9a3' }) + '</i>'; }
+    return '<section class="shards"><p><b>알 조각</b> ' + have + ' / ' + cost + (k.shards < 0 ? '<br><small>다음 조각 ' + (-k.shards) + '개는 먼저 깨어난 알에 채워요</small>' : '') + '</p><div class="pieces" aria-hidden="true">' + out + '</div></section>';
+  }
+  VIEWS.kid = function () {
+    var kid = ui.kid, k = state.kids[kid], m = k.monsters[k.partner], rec = R.getRec(state, kid, today), pr = R.progress(m), ev = R.eventsFor(state, kid, today, true), done = R.doneCount(rec), total = rec.list.length, slots = '', s, msg;
+    R.SLOTS.forEach(function (sl) {
+      var l = rec.list.filter(function (x) { return x.slot === sl; });
+      if (!l.length) { return; }
+      slots += '<h3>' + sl + '</h3><ul class="missions">' + l.map(function (x) {
+        var key = R.keyOf(x), on = !!rec.checks[key];
+        return '<li>' + '<button type="button" class="mission' + (on ? ' on' : '') + '" data-act="check" data-a="' + esc(key) + '" aria-pressed="' + on + '"' + (rec.approved ? ' disabled' : '') + '><span class="in"><span class="box">' + (on ? pix(PIXELS.check, 2) : '') + '</span><span class="t">' + esc(x.title) + '</span>' + (x.routine ? '<span class="tag' + (x.routine === k.partner ? ' mine' : '') + '">' + R.ROUTINES[x.routine] + '</span>' : '') + '</span></button></li>';
+      }).join('') + '</ul>';
+    });
+    s = narrow() ? 6 : m.stage === 3 ? 7 : 8;
+    if (!total) { msg = '오늘은 미션이 없어요. 푹 쉬어요.'; }
+    else if (rec.approved) { msg = '오늘은 확인까지 끝났어요.'; }
+    else if (done === total) { msg = '오늘 미션을 다 했어요! 확인을 기다려요.'; }
+    else if (done >= R.need(total)) { msg = '오늘은 성공! 확인을 기다려요.'; }
+    else { msg = (R.need(total) - done) + '개만 더 하면 오늘은 성공이에요.'; }
+    return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '"><p class="bubble" role="status">' + esc(ui.say || '오늘도 만나서 반가워!') + '</p><div class="stand" id="mon">' + foot(cells(k.partner, m.stage), s, monster(k.partner, m, s)) + '</div></div>' +
+      '<div class="panel"><h2>' + esc(nick(k.partner, m)) + (m.name ? ' <small>' + species(k.partner).stages[m.stage - 1].name + '</small>' : '') + '</h2>' +
+      (pr.next === null ? '<p>황금 테두리까지 다 자랐어요. ' + R.ROUTINES[k.partner] + ' ' + m.count + '번!</p>' : bar(pr.ratio, 0, R.ROUTINES[k.partner] + ' ' + m.count + '번') + '<p>' + R.ROUTINES[k.partner] + ' <b>' + pr.left + '번</b> 더 하면 ' + (pr.next === 60 ? '황금 테두리가 생겨요' : '진화해요') + '</p>') + '</div>' +
+      '<div class="panel"><h2>오늘 일정</h2>' + (ev.length ? eventList(ev, true) : '<p>오늘은 일정이 없어요</p>') + '</div></section>' +
+      '<section class="right-col">' + shardBox(kid) + '<div class="panel list"><h2>오늘 미션' + (total ? ' <small>' + total + '개 중 ' + done + '개</small>' : '') + '</h2><p class="msg">' + msg + '</p>' + slots + '</div></section></main>';
+  };
+  ACT.check = function (key) {
+    var kid = ui.kid, k = state.kids[kid], rec = R.getRec(state, kid, today), lines, mon, on;
+    if (!R.toggle(state, kid, today, key)) { return; }
+    saveDraft('chk:' + today + '|' + kid, null); save();
+    on = rec.checks[key]; lines = SAY[k.partner];
+    if (!on) { ui.say = '괜찮아, 할 때 다시 눌러 줘.'; }
+    else if (R.doneCount(rec) === rec.list.length) { ui.say = '우아, 오늘 미션을 다 했어!'; }
+    else { do { lines = SAY[k.partner][Math.floor(Math.random() * 4)]; } while (lines === ui.say); ui.say = lines; }
+    render();
+    if (on) { mon = el('mon'); mon.classList.add('hop'); }
+  };
+
+  /* ---------------- 4. 진화 ---------------- */
+  VIEWS.evo = function () {
+    var m = state.kids[ui.kid].monsters[ui.id];
+    return '<div class="stage night"><h1 id="evo-t">어? ' + esc(nick(ui.id, m)) + '의 모습이...</h1><div class="hero" id="evo"></div><p id="evo-p">&nbsp;</p><div id="evo-b" class="hold"></div></div>';
+  };
+  AFTER.evo = function () {
+    var id = ui.id, m = state.kids[ui.kid].monsters[id], to = R.pendingEvo(m), from = m.stage, s = narrow() ? 7 : 10, n = 0, old = nick(id, m), box = el('evo');
+    if (!to) { openKid(ui.kid); return; }
+    var stage = to === 'gold' ? 3 : to;
+    function shadow(st, gold) { box.innerHTML = sprite(id, st, s, { shadow: '#8fa4e8', gold: gold ? '#ffc21a' : null }); }
+    function reveal() {
+      R.finishEvo(m); save();
+      box.innerHTML = monster(id, m, s); if (!still()) { box.classList.add('hop'); }
+      el('evo-t').textContent = to === 'gold' ? '황금 테두리가 생겼어요!' : withRo(species(id).stages[stage - 1].name) + ' 진화했어요!';
+      el('evo-p').textContent = to === 'gold' ? old + ', 60번이나 함께했어요.' : species(id).stages[stage - 1].desc;
+      el('evo-b').innerHTML = btn('evo-ok', '정말 멋져!', { cls: 'main' }); el('evo-b').firstChild.focus();
+    }
+    /* 한 번 바뀌는 데 0.4초: 1초에 3번을 넘지 않는다 */
+    function blink() { if (n >= 10) { reveal(); return; } if (to === 'gold') { shadow(3, n % 2 === 1); } else { shadow(n % 2 ? stage : from); } n++; later(blink, 400); }
+    if (still()) { reveal(); } else { box.innerHTML = monster(id, m, s); later(blink, 1200); }
+  };
+  ACT['evo-ok'] = function () { openKid(ui.kid, '나 이만큼 자랐어!'); };
+
+  /* ---------------- 5. 알 부화 ---------------- */
+  VIEWS.egg = function () {
+    var n = ui.taps || 0;
+    return '<div class="stage night"><h1>' + ['알을 톡톡 두드려 보세요', '톡! 금이 갔어요', '한 번만 더!'][n] + '</h1><button type="button" class="egg" data-act="tap" aria-label="알 두드리기, ' + (3 - n) + '번 남았어요">' + pix(PIXELS.egg[n], narrow() ? 9 : 14) + '</button><p>' + (3 - n) + '번 남았어요</p>' + btn('kid', '나중에 할래요', { a: ui.kid }) + '</div>';
+  };
+  ACT.egg = function (kid) { if (R.eggReady(state.kids[kid])) { go('egg', { kid: kid, taps: 0 }); } };
+  ACT.tap = function () {
+    ui.taps = (ui.taps || 0) + 1;
+    if (ui.taps >= 3) { R.hatch(state.kids[ui.kid], Math.random); save(); openKid(ui.kid); return; }
+    render(); app.querySelector('.egg').classList.add('shake');
+  };
+
+  /* ---------------- 6. 도감 ---------------- */
+  VIEWS.book = function () {
+    var k = state.kids[ui.kid];
+    return top(esc(nameOf(ui.kid)) + '의 도감', btn('kid', '내 방', { a: ui.kid })) + '<div class="six book">' + R.IDS.map(function (id) {
+      var s = species(id), m = k.monsters[id];
+      return '<section class="entry"><div class="wall w-' + id + '"><span class="sign">' + s.routine + '</span><div class="trio">' + [1, 2, 3].map(function (n) {
+        var seen = m && n <= m.stage;
+        return '<span>' + sprite(id, n, 3, seen ? { label: s.stages[n - 1].name, gold: m.gold && n === 3 ? '#ffc21a' : null } : { shadow: '#3a4675', label: '아직 못 본 모습' }) + '</span>';
+      }).join('') + '</div></div><div class="cap"><b>' + (m ? esc(nick(id, m)) : '아직 못 만났어요') + '</b><span>' + (m ? (m.name ? s.stages[m.stage - 1].name + ', ' : '') + s.routine + ' ' + m.count + '번' : '알에서 나올 수 있어요') + '</span>' +
+        (m ? (k.partner === id ? '<span class="now-p">지금 짝꿍</span>' : btn('partner', '짝꿍으로', { a: id })) : '') + '</div></section>';
+    }).join('') + '</div>';
+  };
+  ACT.book = function (kid) { go('book', { kid: kid }); };
+  ACT.partner = function (id) { go('pin', { next: 'partner', kid: ui.kid, id: id }); };
+
+  /* ---------------- 비밀번호 ---------------- */
+  VIEWS.pin = function () {
+    var i, dots = '', keys = '', t = ui.typed || '';
+    if (ui.quiz) {
+      return top('비밀번호를 잊었어요') + '<div class="pin"><p>어른이 풀어 주세요. 맞히면 비밀번호가 0000으로 돌아가요.</p><label for="qz">' + ui.quiz[0] + ' 곱하기 ' + ui.quiz[1] + '은?</label><input id="qz" type="tel" maxlength="5" autocomplete="off"><p class="err" role="alert">' + (ui.err || '') + '</p>' + btn('quiz-ok', '확인', { cls: 'main' }) + '</div>';
+    }
+    for (i = 0; i < 4; i++) { dots += '<i' + (i < t.length ? ' class="on"' : '') + '></i>'; }
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'x'].forEach(function (d) { keys += d === '' ? '<span></span>' : btn('key', d === 'x' ? '지움' : d, { a: d }); });
+    return top(ui.next === 'partner' ? '짝꿍 바꾸기' : '부모 화면') + '<div class="pin"><p>부모 비밀번호 네 자리를 눌러 주세요.</p><div class="dots" role="img" aria-label="' + t.length + '자리 입력">' + dots + '</div><p class="err" role="alert">' + (ui.err || '') + '</p><div class="keys">' + keys + '</div>' + btn('forgot', '비밀번호를 잊었어요', { cls: 'plain' }) + '</div>';
+  };
+  function unlock() {
+    if (ui.next === 'partner') { R.setPartner(state, ui.kid, ui.id, today); save(); openKid(ui.kid, '다시 만나서 반가워!'); } else { go('admin', { tab: 'ok' }); }
+  }
+  ACT.key = function (d) {
+    ui.err = ''; ui.typed = d === 'x' ? (ui.typed || '').slice(0, -1) : ((ui.typed || '') + d).slice(0, 4);
+    if (ui.typed.length === 4) { if (ui.typed === state.settings.pin) { unlock(); return; } ui.typed = ''; ui.err = '비밀번호가 달라요. 다시 눌러 주세요.'; }
+    render();
+  };
+  function quiz() { ui.quiz = [13 + Math.floor(Math.random() * 80), 13 + Math.floor(Math.random() * 80)]; }
+  ACT.forgot = function () { quiz(); ui.err = ''; render(); el('qz').focus(); };
+  ACT['quiz-ok'] = function () {
+    if (+el('qz').value === ui.quiz[0] * ui.quiz[1]) { state.settings.pin = '0000'; save(); toast('비밀번호가 0000이 됐어요. 설정에서 바꿔 주세요.'); unlock(); } else { quiz(); ui.err = '답이 달라요. 새 문제를 풀어 주세요.'; render(); }
+  };
+
+  /* ---------------- 7. 부모 화면 ---------------- */
+  var TABS = [['ok', '확인'], ['missions', '미션'], ['events', '일정'], ['set', '설정'], ['test', '시험 도구']];
+  VIEWS.admin = function () {
+    return top('부모 화면') + (Store.loadTest() ? '<div class="strip"><p>시험 중이에요. 지금 기록은 연습용이에요.</p>' + btn('test-back', '시험 전으로 되돌리기') + '</div>' : '') +
+      '<nav class="tabs">' + TABS.map(function (t) { return btn('tab', t[1], { a: t[0], cls: ui.tab === t[0] ? 'cur' : '', attr: ui.tab === t[0] ? ' aria-current="page"' : '' }); }).join('') + '</nav>' + warnings() + '<main class="admin">' + PANES[ui.tab]() + '</main>';
+  };
+  ACT.tab = function (t) { go('admin', { tab: t }); };
+  function warnings() {
+    var out = '';
+    R.KIDS.forEach(function (kid) { if (R.partnerMissing(state, kid)) { out += '<p class="warn">' + esc(nameOf(kid)) + '의 짝꿍은 ' + R.ROUTINES[state.kids[kid].partner] + ' 담당인데, ' + R.ROUTINES[state.kids[kid].partner] + ' 미션이 없어요. 미션을 넣어야 짝꿍이 자라요.</p>'; } });
+    return out;
+  }
+  function checksOf(kid, date) { return draft('chk:' + date + '|' + kid, R.getRec(state, kid, date).checks); }
+  var PANES = {};
+  PANES.ok = function () {
+    var a = state.approvals[state.approvals.length - 1], out = '';
+    if (a) { out += '<div class="strip"><p>마지막 승인: ' + esc(nameOf(a.kid)) + ', ' + dateText(a.date) + ', 미션 ' + a.done + '개</p>' + btn('undo-ok', '승인 취소') + '</div>'; }
+    out += '<div class="cols">' + R.KIDS.map(function (kid) {
+      var days = R.backlog(state, kid, today), rec = R.getRec(state, kid, today), html = '';
+      if (rec.approved || rec.list.length) { days.push(today); }
+      days.forEach(function (d) {
+        var r = R.getRec(state, kid, d), c, p, got;
+        if (r.approved) { html += '<div class="panel day"><h3>오늘</h3><p>확인을 마쳤어요. 미션 ' + R.doneCount(r) + '개를 했어요.</p></div>'; return; }
+        c = checksOf(kid, d); p = R.preview(state, kid, d, c); got = ['공동 목표 ' + p.done + '개'];
+        if (p.shards) { got.push('알 조각 1개'); } if (p.partner) { got.push(species(p.partner).stages[state.kids[kid].monsters[p.partner].stage - 1].name + ' ' + R.ROUTINES[p.partner] + ' 1번'); }
+        html += '<div class="panel day"><h3>' + (d === today ? '오늘' : '밀린 확인') + ' <small>' + dateText(d) + '</small></h3><ul class="missions small">' + r.list.map(function (x) {
+          var key = R.keyOf(x), on = !!c[key];
+          return '<li><button type="button" class="mission' + (on ? ' on' : '') + '" data-act="fix" data-a="' + kid + '|' + d + '" data-b="' + esc(key) + '" aria-pressed="' + on + '"><span class="in"><span class="box">' + (on ? pix(PIXELS.check, 2) : '') + '</span><span class="t">' + esc(x.title) + '</span></span></button></li>';
+        }).join('') + '</ul><p>' + p.total + '개 중 ' + p.done + '개. ' + (p.success ? '성공한 날이에요.' : p.need + '개부터 성공이에요.') + '</p><p>승인하면: ' + got.join(', ') + '</p>' + btn('approve', '승인하기', { a: kid, b: d, cls: 'main', off: d === today && !p.done }) + '</div>';
+      });
+      return '<section><h2>' + esc(nameOf(kid)) + '</h2>' + (html || '<p class="empty">확인할 미션이 없어요. 미션 탭에서 오늘 할 일을 넣어 주세요.</p>') + '</section>';
+    }).join('') + '</div>';
+    return out;
+  };
+  ACT.fix = function (a, key) {
+    var p = a.split('|'), c = copyOf(checksOf(p[0], p[1]));
+    if (c[key]) { delete c[key]; } else { c[key] = true; }
+    saveDraft('chk:' + p[1] + '|' + p[0], c); render();
+  };
+  ACT.approve = function (kid, d) {
+    var r = R.approve(state, kid, d, copyOf(checksOf(kid, d)));
+    if (!r) { return; }
+    saveDraft('chk:' + d + '|' + kid, null); save(); render();
+    toast(nameOf(kid) + ' 확인 완료.' + (r.shards ? ' 알 조각 1개를 받았어요.' : ''));
+  };
+  ACT['undo-ok'] = function () {
+    var a = state.approvals[state.approvals.length - 1];
+    openModal({ title: '마지막 승인을 취소할까요?', body: esc(nameOf(a.kid)) + '의 ' + dateText(a.date) + ' 승인이에요. 조각, 횟수, 공동 목표가 승인 전으로 돌아가요. 이미 본 진화와 깨어난 몬스터는 그대로 있어요.', yes: '승인 취소', act: function () {
+      R.undoApproval(state); if (a.date === today) { R.syncDay(state, today); } save(); render(); toast('승인을 취소했어요.');
+    } });
+  };
+
+  /* 미션과 일정은 같은 틀을 쓴다 */
+  var KIND = {
+    missions: { word: '미션', cols: '대상, 시간대, 미션 이름, 루틴, 요일', help: '대상은 첫째, 둘째, 둘 다. 시간대는 아침, 낮, 저녁. 루틴은 운동, 잠자리, 정리, 공부, 양치, 독서, 없음. 요일은 매일, 평일, 주말, 월수금처럼 써요.', parse: Bulk.parseMissions, format: Bulk.formatMissions, same: Bulk.clash,
+      text: function (m) { return '<b>' + esc(m.title) + '</b><span>' + esc(nameOf(m.who)) + ', ' + m.slot + ', ' + (R.ROUTINES[m.routine] || '루틴 없음') + ', ' + Bulk.dayText(m.days) + '</span>'; } },
+    events: { word: '일정', cols: '대상, 시각, 내용, 날짜 또는 요일', help: '대상은 아빠, 엄마, 첫째, 둘째, 둘 다, 온 가족. 시각은 19:00처럼, 하루 종일이면 종일. 날짜는 1/5, 매주 반복이면 월수처럼 써요.', parse: Bulk.parseEvents, format: Bulk.formatEvents, same: Bulk.sameEvent,
+      text: function (e) { return '<b>' + esc(e.title) + '</b><span>' + esc(nameOf(e.who)) + ', ' + (e.time || '종일') + ', ' + (e.date ? e.date.slice(0, 4) + '년 ' + dateText(e.date) : '매주 ' + Bulk.dayText(e.days)) + (e.date && e.date < today ? ' (지남)' : '') + '</span>'; } }
+  };
+  function bulkPane(kind) {
+    var K = KIND[kind], list = state[kind];
+    return '<div class="cols wide-left"><section class="panel"><h2>한꺼번에 넣기</h2><p id="bh">한 줄에 하나씩 써요. <b>' + K.cols + '</b><br>' + K.help + ' 엑셀이나 구글 시트에서 복사해 붙여도 돼요.</p><textarea id="bulk" rows="8" aria-label="' + K.word + ' 한꺼번에 넣기" aria-describedby="bh" data-draft="bulk:' + kind + '" autocapitalize="off" autocorrect="off" spellcheck="false">' + esc(draft('bulk:' + kind, '')) + '</textarea>' +
+      '<div class="row">' + btn('bulk-load', '현재 목록 불러오기', { a: kind, off: !list.length }) + btn('bulk-ex', '예시 넣기', { a: kind }) + btn('bulk-pv', '미리보기', { a: kind, cls: 'main' }) + '</div><div id="pv">' + (ui.pv ? previewHtml(kind) : '') + '</div></section>' +
+      '<section class="panel"><h2>지금 ' + K.word + ' <small>' + list.length + '개</small></h2>' + (state.prev[kind] ? '<div class="row">' + btn('bulk-undo', '방금 바꾼 것 되돌리기', { a: kind }) + '</div>' : '') + (list.length ? '<ul class="items">' + list.map(function (m, i) { return '<li><span class="what">' + K.text(m) + '</span>' + btn('del', '삭제', { a: kind, b: i, attr: ' aria-label="' + esc(m.title) + ' 삭제"' }) + '</li>'; }).join('') + '</ul>' : '<p>아직 없어요. 왼쪽 칸에 써 넣거나 "예시 넣기"로 시작해 보세요.</p>') + '</section></div>';
+  }
+  function previewHtml(kind) {
+    var K = KIND[kind], good = ui.pv.filter(function (r) { return r.item; }), bad = ui.pv.length - good.length, fresh = good.filter(function (r) { return !r.dup; }).length;
+    if (!ui.pv.length) { return '<p class="warn">넣을 내용이 없어요. 한 줄 이상 써 주세요.</p>'; }
+    return '<h3>미리보기 <small>' + good.length + '개 좋아요' + (bad ? ', ' + bad + '줄은 고쳐야 해요' : '') + '</small></h3><ul class="items pv">' + ui.pv.map(function (r) {
+      return r.item ? '<li><span class="what">' + K.text(r.item) + (r.notes.length || r.dup ? '<em>' + r.notes.concat(r.dup ? ['이미 있어서 추가할 때는 건너뛰어요'] : []).join('. ') + '</em>' : '') + '</span></li>' : '<li class="bad"><span class="what"><b>' + r.line + '번째 줄: ' + esc(r.raw) + '</b><span>' + esc(r.error) + '</span></span></li>';
+    }).join('') + '</ul>' + (bad ? '<p>"추가하기"는 맞는 줄만 넣고, 고칠 줄은 입력칸에 남겨요. "전체 바꾸기"는 모두 고친 뒤에 할 수 있어요.</p>' : '') +
+      '<div class="row">' + btn('bulk-add', '추가하기', { a: kind, cls: 'main', off: !fresh }) + btn('bulk-all', '전체 바꾸기', { a: kind, off: !!bad || !good.length }) + '</div>';
+  }
+  PANES.missions = function () { return bulkPane('missions'); };
+  PANES.events = function () { return bulkPane('events'); };
+  function changeList(kind, list) { state.prev[kind] = state[kind]; state[kind] = list; R.syncDay(state, today); save(); }
+  function setBulk(kind, text) { saveDraft('bulk:' + kind, text); ui.pv = null; render(); }
+  ACT['bulk-load'] = function (kind) {
+    var t = KIND[kind].format(state[kind]);
+    function put() { setBulk(kind, t); }
+    if (el('bulk').value.trim() && el('bulk').value.trim() !== t) { openModal({ title: '입력칸의 글을 바꿀까요?', body: '지금 쓰던 글이 사라지고 현재 목록이 들어와요.', yes: '바꾸기', act: put }); } else { put(); }
+  };
+  ACT['bulk-ex'] = function (kind) { var v = el('bulk').value.replace(/\s+$/, ''); setBulk(kind, (v ? v + '\n' : '') + EXAMPLE[kind]); };
+  ACT['bulk-pv'] = function (kind) {
+    var K = KIND[kind];
+    ui.pv = K.parse(el('bulk').value, { today: today, names: state.settings.names });
+    ui.pv.forEach(function (r) { r.dup = !!r.item && state[kind].some(function (x) { return K.same(x, r.item); }); });
+    el('pv').innerHTML = previewHtml(kind);
+    el('pv').scrollIntoView(false);
+  };
+  ACT['bulk-add'] = function (kind) {
+    var add = ui.pv.filter(function (r) { return r.item && !r.dup; }).map(function (r) { return r.item; }), rest = ui.pv.filter(function (r) { return !r.item; }).map(function (r) { return r.raw; });
+    changeList(kind, state[kind].concat(add)); setBulk(kind, rest.join('\n')); toast(add.length + '개를 추가했어요.' + (rest.length ? ' ' + rest.length + '줄은 고쳐 주세요.' : ''));
+  };
+  ACT['bulk-all'] = function (kind) {
+    var list = ui.pv.map(function (r) { return r.item; }), W = KIND[kind].word;
+    openModal({ title: W + ' 전체를 바꿀까요?', body: '지금 있는 ' + state[kind].length + '개를 지우고 ' + list.length + '개로 바꿔요.' + (kind === 'missions' ? ' 대상, 시간대, 이름이 같은 미션은 오늘 체크가 남아요.' : ''), yes: '전체 바꾸기', act: function () { changeList(kind, list); setBulk(kind, null); toast(W + ' 전체를 바꿨어요.'); } });
+  };
+  ACT['bulk-undo'] = function (kind) { state[kind] = state.prev[kind]; state.prev[kind] = null; R.syncDay(state, today); save(); render(); toast('되돌렸어요.'); };
+  ACT.del = function (kind, i) { var t = state[kind][+i].title; changeList(kind, state[kind].filter(function (x, j) { return j !== +i; })); render(); toast('"' + t + '" 삭제. 위의 버튼으로 되돌릴 수 있어요.'); };
+
+  function field(id, label, value, attr) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" type="text" autocomplete="off" data-draft="set:' + id + '" value="' + esc(draft('set:' + id, value)) + '"' + (attr || '') + '>'; }
+  PANES.set = function () {
+    var n = state.settings.names, g = state.settings.goal;
+    return '<div class="cols"><section><div class="panel"><h2>이름</h2><div class="pair"><div>' + field('dad', '아빠', n.dad, ' maxlength="10"') + '</div><div>' + field('mom', '엄마', n.mom, ' maxlength="10"') + '</div><div>' + field('k1', '첫째', n.k1, ' maxlength="10"') + '</div><div>' + field('k2', '둘째', n.k2, ' maxlength="10"') + '</div></div>' + btn('save-names', '이름 저장', { cls: 'main' }) + '</div>' +
+      '<div class="panel"><h2>공동 목표</h2>' + (R.goalReached(state) ? '<p class="warn">목표를 채웠어요! 약속을 함께 즐긴 뒤 새 목표를 시작하세요. 넘친 ' + (state.goalDone - g.target) + '개는 이어져요.</p>' : '<p>지금 ' + Math.max(0, state.goalDone) + ' / ' + g.target + '개</p>') + field('goal', '무엇을 할까요', g.title, ' maxlength="30"') + field('target', '모을 미션 수', g.target, ' maxlength="3" inputmode="numeric"') + '<p class="err" id="goal-err" role="alert"></p>' + (R.goalReached(state) ? btn('new-goal', '새 목표 시작', { cls: 'main' }) : btn('save-goal', '목표 저장', { cls: 'main' })) + '</div>' +
+      '<div class="panel"><h2>비밀번호</h2><label for="p1">새 비밀번호 네 자리</label><input id="p1" type="tel" maxlength="4" autocomplete="off"><label for="p2">한 번 더</label><input id="p2" type="tel" maxlength="4" autocomplete="off"><p class="err" id="pin-err" role="alert"></p>' + btn('save-pin', '비밀번호 바꾸기', { cls: 'main' }) + '</div></section>' +
+      '<section><div class="panel"><h2>백업</h2><p>모든 기록을 글로 복사해요. 메모 앱이나 나에게 보내는 메시지에 붙여 두세요. 이름과 비밀번호도 들어 있으니 공개된 곳에는 올리지 마세요.</p>' + btn('backup', '백업 복사하기', { cls: 'main' }) + '<textarea id="backup" class="off" rows="4" readonly aria-label="백업 글"></textarea></div>' +
+      '<div class="panel"><h2>복원</h2><label for="restore">백업 글을 붙여 넣어 주세요</label><textarea id="restore" rows="4" data-draft="restore">' + esc(draft('restore', '')) + '</textarea><p class="err" id="re-err" role="alert"></p>' + btn('restore', '복원하기') + '</div>' +
+      '<div class="panel"><h2>초기화</h2><p>몬스터, 미션, 일정, 설정을 모두 지워요. 먼저 백업해 두세요.</p>' + btn('reset', '모두 지우기', { cls: 'danger' }) + '</div></section></div>';
+  };
+  function dropSet(keys) { keys.forEach(function (k) { delete drafts['set:' + k]; }); Store.saveDrafts(drafts); }
+  ACT['save-names'] = function () {
+    ['dad', 'mom', 'k1', 'k2'].forEach(function (k) { state.settings.names[k] = el(k).value.trim() || R.newState().settings.names[k]; });
+    dropSet(['dad', 'mom', 'k1', 'k2']); save(); render(); toast('이름을 저장했어요.');
+  };
+  function readGoal() {
+    var t = el('goal').value.trim(), n = el('target').value.trim();
+    if (!t) { el('goal-err').textContent = '무엇을 할지 써 주세요.'; return null; }
+    if (!/^\d+$/.test(n) || +n < 1) { el('goal-err').textContent = '미션 수는 1부터 999까지 숫자로 써 주세요.'; return null; }
+    return { title: t, target: +n };
+  }
+  ACT['save-goal'] = function () { var g = readGoal(); if (!g) { return; } state.settings.goal = g; dropSet(['goal', 'target']); save(); render(); toast('목표를 저장했어요.'); };
+  ACT['new-goal'] = function () { var g = readGoal(); if (!g) { return; } R.newGoal(state, g.title, g.target); dropSet(['goal', 'target']); save(); render(); toast('새 목표를 시작했어요.'); };
+  ACT['save-pin'] = function () {
+    var a = el('p1').value, b = el('p2').value;
+    if (!/^\d{4}$/.test(a)) { el('pin-err').textContent = '숫자 네 자리로 써 주세요.'; return; }
+    if (a !== b) { el('pin-err').textContent = '두 번호가 달라요.'; return; }
+    state.settings.pin = a; save(); render(); toast('비밀번호를 바꿨어요.');
+  };
+  ACT.backup = function () {
+    var t = el('backup'), ok = false, r, s;
+    t.value = JSON.stringify(state); t.className = '';
+    /* iOS 12: 읽기 전용을 풀고 범위를 직접 골라야 복사된다 */
+    t.readOnly = false; t.contentEditable = 'true'; t.focus();
+    r = document.createRange(); r.selectNodeContents(t); s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    t.setSelectionRange(0, t.value.length);
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    t.contentEditable = 'false'; t.readOnly = true;
+    toast(ok ? '백업을 복사했어요. 메모 앱에 붙여 두세요.' : '자동 복사가 안 돼요. 아래 글을 길게 눌러 모두 선택한 뒤 복사해 주세요.');
+  };
+  function replaceState(s) { state = s; R.syncDay(state, today); save(); }
+  ACT.restore = function () {
+    var r = R.parseBackup(el('restore').value);
+    if (r.error) { el('re-err').textContent = r.error; return; }
+    openModal({ title: '이 백업으로 바꿀까요?', body: '지금 기록은 사라지고 백업의 기록이 들어와요. 미션 ' + r.state.missions.length + '개, 일정 ' + r.state.events.length + '개가 들어 있어요.', yes: '복원하기', danger: true, act: function () { replaceState(r.state); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go('home'); toast('백업을 복원했어요.'); } });
+  };
+  ACT.reset = function () {
+    openModal({ title: '정말 모두 지울까요?', body: '두 아이의 몬스터와 모든 기록이 사라져요. 백업이 없으면 되돌릴 수 없어요.', yes: '모두 지우기', danger: true, act: function () { replaceState(R.newState()); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go('home'); toast('처음 상태로 돌아왔어요.'); } });
+  };
+
+  PANES.test = function () {
+    return '<section class="panel"><h2>시험 도구</h2><p>진화와 부화를 미리 시험해 볼 수 있어요. 처음 누를 때 지금 기록을 따로 저장해 두니, 끝나면 위의 "시험 전으로 되돌리기"를 눌러 주세요. 누르면 오늘 승인이 다시 열리고, 미션을 체크해 승인하면 진화하거나 알이 완성돼요.</p></section><div class="cols">' + R.KIDS.map(function (kid) {
+      var k = state.kids[kid], m = k.partner && k.monsters[k.partner];
+      return '<section class="panel"><h2>' + esc(nameOf(kid)) + '</h2>' + (m ? '<p>' + esc(nick(k.partner, m)) + ', ' + R.ROUTINES[k.partner] + ' ' + m.count + '번, 알 조각 ' + k.shards + '개</p><div class="row">' + btn('t-evo', '진화 직전으로', { a: kid, off: m.gold }) + btn('t-egg', '부화 직전으로', { a: kid, off: !R.missing(k).length }) + '</div>' : '<p>먼저 첫 짝꿍을 골라 주세요.</p>') + '</section>';
+    }).join('') + '</div>';
+  };
+  function test(fn, kid, msg) { if (!Store.loadTest()) { if (!Store.saveTest(state)) { toast('지금 기록을 저장하지 못해 시험을 시작하지 않았어요.'); return; } } if (fn(state, kid, today)) { save(); render(); toast(msg); } }
+  ACT['t-evo'] = function (kid) { test(R.testEvo, kid, R.ROUTINES[state.kids[kid].partner] + ' 미션을 체크하고 승인하면 진화해요.'); };
+  ACT['t-egg'] = function (kid) { test(R.testEgg, kid, '오늘을 성공으로 승인하면 알이 완성돼요.'); };
+  ACT['test-back'] = function () { replaceState(R.normalize(Store.loadTest())); Store.saveTest(null); render(); toast('시험 전 기록으로 돌아왔어요.'); };
+
+  ACT['modal-no'] = closeModal;
+  ACT['modal-yes'] = function () { var f = ui.modal.act; closeModal(); f(); };
+
+  /* ---------------- 시계, 자정, 3분 쉼 ---------------- */
+  function checkDay() {
+    var t = R.dateKey(new Date()), old;
+    if (t === today) { return false; }
+    today = t; old = R.addDays(today, -30);
+    state.events = state.events.filter(function (e) { return !e.date || e.date >= old; });
+    R.syncDay(state, today); save(); return true;
+  }
+  /* tapping: 누르는 순간에는 시계 때문에 화면을 다시 그리지 않는다. 그리면 누름이 사라진다 */
+  function tick(tapping) {
+    var changed = checkDay();
+    if (Date.now() - last > IDLE_MS && ui.view !== 'home') { last = Date.now(); go('home'); return; }
+    if (changed && ['evo', 'egg', 'name', 'pin'].indexOf(ui.view) < 0) { if (ui.modal) { closeModal(); } render(); }
+    else if (tapping !== true && !ui.modal && ui.view === 'home' && shownMinute !== clockText(new Date())) { render(); }
+  }
+  function touch() { last = Date.now(); }
+
+  document.addEventListener('click', function (e) {
+    var n = e.target, f;
+    tick(true); /* 잠들었다 깨어난 직후의 누름은 새 화면 기준으로 */
+    touch();
+    if (!document.body.contains(n)) { return; }
+    while (n && n !== document) {
+      if (n.getAttribute && n.getAttribute('data-act')) {
+        if (n.disabled) { return; }
+        f = ACT[n.getAttribute('data-act')];
+        if (f) { f(n.getAttribute('data-a'), n.getAttribute('data-b')); }
+        return;
+      }
+      n = n.parentNode;
+    }
+  });
+  document.addEventListener('input', function (e) {
+    var k = e.target.getAttribute && e.target.getAttribute('data-draft');
+    touch();
+    if (k) { saveDraft(k, e.target.value); }
+    if (e.target.id === 'bulk' && ui.pv) { ui.pv = null; el('pv').innerHTML = ''; }
+  });
+  document.addEventListener('keydown', function (e) {
+    touch();
+    if (ui.modal) {
+      if (e.keyCode === 27) { closeModal(); }
+      if (e.keyCode === 9) { var b = modalBox.querySelectorAll('button'); e.preventDefault(); (document.activeElement === b[0] ? b[1] : b[0]).focus(); }
+      return;
+    }
+    if (ui.view === 'pin' && !ui.quiz && /^\d$/.test(e.key)) { ACT.key(e.key); }
+    if (e.keyCode === 13 && e.target.id === 'nm' && !e.isComposing) { ACT['name-ok'](); }
+    if (e.keyCode === 13 && e.target.id === 'qz') { ACT['quiz-ok'](); }
+  });
+  document.addEventListener('touchstart', touch, { passive: true });
+  window.addEventListener('scroll', touch, { passive: true });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); } });
+  window.addEventListener('pageshow', function () { if (state) { tick(); } });
+  var shape = narrow() + '' + tall();
+  window.addEventListener('resize', function () { if (narrow() + '' + tall() !== shape) { shape = narrow() + '' + tall(); if (['evo', 'name', 'admin', 'pin'].indexOf(ui.view) < 0) { render(); } } });
+
+  Store.load(function (saved) {
+    state = saved && saved.version === 1 ? R.normalize(saved) : R.newState();
+    drafts = Store.loadDrafts(); today = R.dateKey(new Date());
+    R.syncDay(state, today); save(); render(); setInterval(function () { tick(); }, 1000);
+  });
+}());
