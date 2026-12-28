@@ -137,7 +137,7 @@
     var g = state.settings.goal, wait = R.waiting(state).length, got = Math.max(0, state.goalDone), all = R.eventsFor(state, 'all', today, false), reached = R.goalReached(state);
     shownMinute = clockText(new Date());
     return (sync.on() ? '' : '<div class="strip"><p>아직 부모 앱과 연결되지 않았어요. 연결해야 엄마 아빠가 확인해 줄 수 있어요.</p>' + btn('connect', '연결하기') + '</div>') + '<header class="sky"><div class="now"><b>' + shownMinute + '</b><span>' + dateText(today) + '</span></div>' +
-      '<section class="goal' + (reached ? ' reached' : '') + '"><h2>' + (reached ? '우리가 해냈어요! ' : '가족 목표: ') + esc(g.title) + '</h2>' + bar(got / g.target, wait / g.target, g.target + '개 중 ' + got + '개') + '<p><b>' + got + ' / ' + g.target + '</b>' + (wait ? '<span class="key"></span>확인 기다리는 중 ' + wait : '') + '</p></section></header>' + roof() + '<main class="house"><div class="rooms">' + kidCard('k1') + kidCard('k2') + '</div><section class="living"><h2 class="sr">오늘 일정</h2>' +
+      '<section class="goal' + (reached ? ' reached' : '') + '"><h2>' + (reached ? '우리가 해냈어요! ' : '가족 목표: ') + esc(g.title) + '</h2>' + bar(got / g.target, wait / g.target, g.target + '개 중 ' + got + '개') + '<p><b>' + got + ' / ' + g.target + '</b>' + (wait ? '<span class="key"></span>확인 기다리는 중 ' + wait : '') + '</p></section>' + (sync.on() ? refreshBtn() : '') + '</header>' + roof() + '<main class="house"><div class="rooms">' + kidCard('k1') + kidCard('k2') + '</div><section class="living"><h2 class="sr">오늘 일정</h2>' +
       (all.length ? '<div class="note wide"><h3>온 가족</h3>' + eventList(all) + '</div>' : '') + '<div class="notes">' +
       ['dad', 'mom', 'k1', 'k2'].map(function (w) { var l = R.eventsFor(state, w, today, false); return '<div class="note"><h3>' + esc(nameOf(w)) + '</h3>' + (l.length ? eventList(l) : '<p class="none">오늘은 일정이 없어요</p>') + '</div>'; }).join('') +
       '</div></section></main><div class="ground"></div>' + (Store.loadTest() ? '<div class="strip"><p>시험 중이에요. 지금 기록은 연습용이에요.</p>' + btn('test-back', '시험 전으로 되돌리기') + '</div>' : '') +
@@ -306,7 +306,7 @@
     return '<li class="ask"><p><b>' + esc(w.item.title) + '</b><span>' + sub.join(', ') + '</span></p><div class="pair2">' + btn('back', can ? '다시 해 보자' : '안 했어요', { a: a, b: w.key, attr: ' aria-label="' + esc(w.item.title) + ', ' + (can ? '다시 해 보자' : '안 했어요') + '"' }) + btn('ok', '확인', { a: a, b: w.key, cls: 'main', attr: ' aria-label="' + esc(w.item.title) + ' 확인"' }) + '</div></li>';
   }
   PANES.ok = function () {
-    var all = R.waiting(state), out = '<p id="sync-line" class="line" role="status">' + syncLine() + '</p>';
+    var all = R.waiting(state), out = '<div class="line"><p id="sync-line" role="status">' + syncLine() + '</p>' + refreshBtn() + '</div>';
     if (just && (just.ok ? !recOf(just) || !recOf(just).ok.hasOwnProperty(just.key) : !recOf(just) || recOf(just).checks[just.key])) { just = null; }
     if (just) { out += '<div class="strip"><p>' + (just.ok ? '방금 확인: ' : '방금 돌려보냄: ') + esc(nameOf(just.kid)) + ', ' + esc(just.title) + '</p>' + btn('undo', '취소') + '</div>'; }
     return out + '<div class="cols">' + R.KIDS.map(function (kid) {
@@ -411,6 +411,14 @@
     return '<div class="panel"><h2>기기 함께 쓰기</h2><p id="sync-line" role="status">' + syncLine() + '</p><div class="row">' + btn('sync', '지금 맞추기', { cls: 'main' }) + btn('unlink', '연결 끊기') + '</div></div>';
   }
   function safe() { return !ui.modal && ['home', 'choose', 'kid', 'book', 'admin'].indexOf(ui.view) >= 0 && Date.now() - last > 700; }
+  /* 새로 고침: 시트와 바로 맞추고, 새 판이 올라왔으면 새로 연다 */
+  var asked = false;
+  function refreshBtn() { return btn('refresh', asked ? '맞추는 중' : '새로 고침', { off: asked }); }
+  function relabel() { var b = document.querySelector('[data-act="refresh"]'); if (b) { b.textContent = asked ? '맞추는 중' : '새로 고침'; b.disabled = asked; } }
+  ACT.refresh = function () {
+    if (Store.loadTest()) { toast(syncLine()); return; }
+    asked = true; relabel(); setTimeout(syncNow, 800);
+  };
   function syncNow() { lastSync = Date.now(); sync.run(); }
   function startSync() {
     sync = Sync.create({
@@ -425,7 +433,10 @@
         if (ui.view === 'kid') { cheer(old); return; }
         if (!typing) { render(); }
       },
-      changed: function () { var l = el('sync-line'); if (l) { l.textContent = syncLine(); } }
+      changed: function () {
+        var l = el('sync-line'), e = sync.status().error; if (l) { l.textContent = syncLine(); }
+        if (asked) { asked = false; relabel(); toast(e ? syncLine() : '새로 맞췄어요.'); if (!e) { fresh(true); } }
+      }
     });
   }
   /* 아이가 방을 보고 있을 때 확인이 도착했다 */
@@ -530,10 +541,10 @@
   }
   /* 늘 켜 두는 아이패드가 옛날 앱에 머물지 않게, 새 판이 올라왔으면 쉬는 동안 새로 연다 */
   var BUILD = document.querySelector('meta[name="build"]').getAttribute('content'), lastBuild = Date.now();
-  function fresh() {
+  function fresh(now) {
     var x = new XMLHttpRequest();
     lastBuild = Date.now(); x.open('GET', window.location.pathname + '?t=' + lastBuild);
-    x.onload = function () { var m = /name="build" content="([^"]+)"/.exec(x.responseText); if (x.status === 200 && m && m[1] !== BUILD && !ui.modal && ui.view === HOME && Date.now() - last > 60000 && !sync.waiting()) { window.location.reload(); } };
+    x.onload = function () { var m = /name="build" content="([^"]+)"/.exec(x.responseText); if (x.status === 200 && m && m[1] !== BUILD && !ui.modal && ui.view === HOME && (now || Date.now() - last > 60000) && !sync.waiting()) { window.location.reload(); } };
     x.send();
   }
   function touch() { last = Date.now(); }
