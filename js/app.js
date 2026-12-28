@@ -136,17 +136,16 @@
   VIEWS.home = function () {
     var g = state.settings.goal, wait = R.waiting(state).length, got = Math.max(0, state.goalDone), all = R.eventsFor(state, 'all', today, false), reached = R.goalReached(state);
     shownMinute = clockText(new Date());
-    return (sync.on() ? '' : '<div class="strip"><p>아직 부모 앱과 연결되지 않았어요. 연결해야 엄마 아빠가 확인해 줄 수 있어요.</p>' + btn('parent', '연결하기') + '</div>') + '<header class="sky"><div class="now"><b>' + shownMinute + '</b><span>' + dateText(today) + '</span></div>' +
-      '<section class="goal' + (reached ? ' reached' : '') + '"><h2>' + (reached ? '우리가 해냈어요! ' : '가족 목표: ') + esc(g.title) + '</h2>' + bar(got / g.target, wait / g.target, g.target + '개 중 ' + got + '개') + '<p><b>' + got + ' / ' + g.target + '</b>' + (wait ? '<span class="key"></span>확인 기다리는 중 ' + wait : '') + '</p></section>' +
-      btn('parent', pix(PIXELS.lock, 2) + '<span>부모</span>', { cls: 'icon' }) + '</header>' + roof() + '<main class="house"><div class="rooms">' + kidCard('k1') + kidCard('k2') + '</div><section class="living"><h2 class="sr">오늘 일정</h2>' +
+    return (sync.on() ? '' : '<div class="strip"><p>아직 부모 앱과 연결되지 않았어요. 연결해야 엄마 아빠가 확인해 줄 수 있어요.</p>' + btn('connect', '연결하기') + '</div>') + '<header class="sky"><div class="now"><b>' + shownMinute + '</b><span>' + dateText(today) + '</span></div>' +
+      '<section class="goal' + (reached ? ' reached' : '') + '"><h2>' + (reached ? '우리가 해냈어요! ' : '가족 목표: ') + esc(g.title) + '</h2>' + bar(got / g.target, wait / g.target, g.target + '개 중 ' + got + '개') + '<p><b>' + got + ' / ' + g.target + '</b>' + (wait ? '<span class="key"></span>확인 기다리는 중 ' + wait : '') + '</p></section></header>' + roof() + '<main class="house"><div class="rooms">' + kidCard('k1') + kidCard('k2') + '</div><section class="living"><h2 class="sr">오늘 일정</h2>' +
       (all.length ? '<div class="note wide"><h3>온 가족</h3>' + eventList(all) + '</div>' : '') + '<div class="notes">' +
       ['dad', 'mom', 'k1', 'k2'].map(function (w) { var l = R.eventsFor(state, w, today, false); return '<div class="note"><h3>' + esc(nameOf(w)) + '</h3>' + (l.length ? eventList(l) : '<p class="none">오늘은 일정이 없어요</p>') + '</div>'; }).join('') +
-      '</div></section></main><div class="ground"></div>' + (Store.loadTest() ? '<p class="hint">시험 중이에요. 부모 화면의 시험 도구에서 되돌릴 수 있어요.</p>' : '') +
+      '</div></section></main><div class="ground"></div>' + (Store.loadTest() ? '<div class="strip"><p>시험 중이에요. 지금 기록은 연습용이에요.</p>' + btn('test-back', '시험 전으로 되돌리기') + '</div>' : '') +
       (window.navigator.standalone === false && !drafts.hint ? '<div class="hint"><p>공유 버튼에서 "홈 화면에 추가"를 누르고, 홈 화면의 아이콘으로 열어 시작하세요. 여기에 쌓은 기록은 홈 화면 앱으로 옮겨지지 않아요.</p>' + btn('hint', '알겠어요') + '</div>' : '');
   };
   ACT.home = function () { go(HOME); };
   ACT.kid = function (a) { openKid(a); };
-  ACT.parent = function () { go('pin', { next: 'parent' }); };
+  ACT.connect = function () { go('admin'); };
   ACT.hint = function () { saveDraft('hint', '1'); render(); };
 
   /* ---------------- 2. 첫 몬스터 고르기 ---------------- */
@@ -268,17 +267,17 @@
     }).join('') + '</div>';
   };
   ACT.book = function (kid) { go('book', { kid: kid }); };
-  ACT.partner = function (id) { go('pin', { next: 'partner', kid: ui.kid, id: id }); };
+  ACT.partner = function (id) { go('pin', { kid: ui.kid, id: id }); };
 
   /* ---------------- 비밀번호 ---------------- */
   VIEWS.pin = function () {
     var i, dots = '', keys = '', t = ui.typed || '';
     for (i = 0; i < 4; i++) { dots += '<i' + (i < t.length ? ' class="on"' : '') + '></i>'; }
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'x'].forEach(function (d) { keys += d === '' ? '<span></span>' : btn('key', d === 'x' ? '지움' : d, { a: d }); });
-    return top(ui.next === 'partner' ? '짝꿍 바꾸기' : '부모 화면') + '<div class="pin"><p>부모 비밀번호 네 자리를 눌러 주세요.</p><div class="dots" role="img" aria-label="' + t.length + '자리 입력">' + dots + '</div><p class="err" role="alert">' + (ui.err || '') + '</p><div class="keys">' + keys + '</div>' + '<p>비밀번호는 부모 앱의 설정에서 바꿀 수 있어요.</p>' + '</div>';
+    return top('짝꿍 바꾸기') + '<div class="pin"><p>부모 비밀번호 네 자리를 눌러 주세요.</p><div class="dots" role="img" aria-label="' + t.length + '자리 입력">' + dots + '</div><p class="err" role="alert">' + (ui.err || '') + '</p><div class="keys">' + keys + '</div>' + '<p>비밀번호는 부모 앱의 설정에서 바꿀 수 있어요.</p>' + '</div>';
   };
   function unlock() {
-    if (ui.next === 'partner') { R.setPartner(state, ui.kid, ui.id, today); save(); openKid(ui.kid, '다시 만나서 반가워!'); } else { go('admin', { tab: 'set' }); }
+    R.setPartner(state, ui.kid, ui.id, today); save(); openKid(ui.kid, '다시 만나서 반가워!');
   }
   ACT.key = function (d) {
     ui.err = ''; ui.typed = d === 'x' ? (ui.typed || '').slice(0, -1) : ((ui.typed || '') + d).slice(0, 4);
@@ -286,12 +285,13 @@
     render();
   };
   /* ---------------- 7. 부모 화면 ---------------- */
-  var TABS = PARENT ? [['ok', '확인'], ['missions', '미션'], ['events', '일정'], ['set', '설정']] : [['set', '설정'], ['test', '시험 도구']];
+  var TABS = [['ok', '확인'], ['missions', '미션'], ['events', '일정'], ['set', '설정']];
   VIEWS.admin = function () {
-    var n = PARENT ? R.waiting(state).length : 0, tab = ui.tab || TABS[0][0];
-    if (PARENT && !sync.on()) { return '<header class="top solo"><h1>우리 집 몬스터 부모 앱</h1></header><main class="admin first">' + syncPanel() + '</main>'; }
+    var n = R.waiting(state).length, tab = ui.tab || TABS[0][0];
+    if (!PARENT) { return top('부모 앱과 연결하기') + '<main class="admin first">' + syncPanel() + '</main>'; } /* 아이 앱에는 연결 칸만 있다 */
+    if (!sync.on()) { return '<header class="top solo"><h1>우리 집 몬스터 부모 앱</h1></header><main class="admin first">' + syncPanel() + '</main>'; }
     ui.tab = tab;
-    return (PARENT ? '<header class="top solo"><h1>우리 집 몬스터 부모 앱</h1></header>' : top('아이패드 설정')) + (Store.loadTest() ? '<div class="strip"><p>시험 중이에요. 지금 기록은 연습용이에요.</p>' + btn('test-back', '시험 전으로 되돌리기') + '</div>' : '') +
+    return '<header class="top solo"><h1>우리 집 몬스터 부모 앱</h1></header>' +
       '<nav class="tabs">' + TABS.map(function (t) { return btn('tab', t[1] + (t[0] === 'ok' && n ? ' ' + n : ''), { a: t[0], cls: tab === t[0] ? 'cur' : '', attr: tab === t[0] ? ' aria-current="page"' : '' }); }).join('') + '</nav><main class="admin">' + PANES[tab]() + '</main>';
   };
   ACT.tab = function (t) { go('admin', { tab: t }); };
@@ -437,7 +437,7 @@
   }
   function link(conf) {
     function fail(e) { if (el('code-err')) { el('code-err').textContent = SYNC_ERR[e] || SYNC_ERR.bad; } else { toast(SYNC_ERR[e] || SYNC_ERR.bad); } }
-    function join() { sync.connect(conf, function (e) { if (e) { fail(e); return; } ui.code = ''; if (ui.view === 'admin' || ui.view === 'home') { render(); } toast('연결했어요. 이제 기록이 저절로 맞춰져요.'); }); }
+    function join() { sync.connect(conf, function (e) { if (e) { fail(e); return; } ui.code = ''; if (!PARENT && ui.view === 'admin') { go('home'); } else if (ui.view === 'admin' || ui.view === 'home') { render(); } toast('연결했어요. 이제 기록이 저절로 맞춰져요.'); }); }
     var used = state.missions.length || state.events.length || state.kids.k1.partner || state.kids.k2.partner;
     toast('연결을 확인하고 있어요.');
     sync.probe(conf, function (e, some) {
@@ -456,10 +456,9 @@
   function backupPanel() { return '<div class="panel"><h2>백업</h2><p>모든 기록을 글로 복사해요. 메모 앱이나 나에게 보내는 메시지에 붙여 두세요. 이름과 비밀번호도 들어 있으니 공개된 곳에는 올리지 마세요.</p>' + btn('backup', '백업 복사하기', { cls: 'main' }) + '<textarea id="backup" class="off" rows="4" readonly aria-label="백업 글"></textarea></div>'; }
   PANES.set = function () {
     var n = state.settings.names, g = state.settings.goal;
-    if (!PARENT) { return '<div class="cols"><section>' + syncPanel() + '</section><section>' + backupPanel() + '<p>이름, 목표, 비밀번호, 미션과 일정은 부모 앱에서 바꿔요.</p></section></div>'; }
     return '<div class="cols"><section><div class="panel"><h2>이름</h2><div class="pair"><div>' + field('dad', '아빠', n.dad, ' maxlength="10"') + '</div><div>' + field('mom', '엄마', n.mom, ' maxlength="10"') + '</div><div>' + field('k1', '첫째', n.k1, ' maxlength="10"') + '</div><div>' + field('k2', '둘째', n.k2, ' maxlength="10"') + '</div></div>' + btn('save-names', '이름 저장', { cls: 'main' }) + '</div>' +
       '<div class="panel"><h2>공동 목표</h2>' + (R.goalReached(state) ? '<p class="warn">목표를 채웠어요! 약속을 함께 즐긴 뒤 새 목표를 시작하세요. 넘친 ' + (state.goalDone - g.target) + '개는 이어져요.</p>' : '<p>지금 ' + Math.max(0, state.goalDone) + ' / ' + g.target + '개</p>') + field('goal', '무엇을 할까요', g.title, ' maxlength="30"') + field('target', '모을 미션 수', g.target, ' maxlength="3" inputmode="numeric"') + '<p class="err" id="goal-err" role="alert"></p>' + (R.goalReached(state) ? btn('new-goal', '새 목표 시작', { cls: 'main' }) : btn('save-goal', '목표 저장', { cls: 'main' })) + '</div>' +
-      '<div class="panel"><h2>아이패드 비밀번호</h2><p>아이패드의 설정과 짝꿍 바꾸기에 써요.</p><label for="p1">새 비밀번호 네 자리</label><input id="p1" type="tel" maxlength="4" autocomplete="off"><label for="p2">한 번 더</label><input id="p2" type="tel" maxlength="4" autocomplete="off"><p class="err" id="pin-err" role="alert"></p>' + btn('save-pin', '비밀번호 바꾸기', { cls: 'main' }) + '</div></section>' +
+      '<div class="panel"><h2>아이패드 비밀번호</h2><p>아이패드에서 짝꿍을 바꿀 때 써요.</p><label for="p1">새 비밀번호 네 자리</label><input id="p1" type="tel" maxlength="4" autocomplete="off"><label for="p2">한 번 더</label><input id="p2" type="tel" maxlength="4" autocomplete="off"><p class="err" id="pin-err" role="alert"></p>' + btn('save-pin', '비밀번호 바꾸기', { cls: 'main' }) + '</div></section>' +
       '<section>' + syncPanel() + backupPanel() +
       '<div class="panel"><h2>복원</h2><label for="restore">백업 글을 붙여 넣어 주세요</label><textarea id="restore" rows="4" data-draft="restore">' + esc(draft('restore', '')) + '</textarea><p class="err" id="re-err" role="alert"></p>' + btn('restore', '복원하기') + '</div>' +
       '<div class="panel"><h2>초기화</h2><p>몬스터, 미션, 일정, 설정을 모두 지워요. 먼저 백업해 두세요.</p>' + btn('reset', '모두 지우기', { cls: 'danger' }) + '</div></section></div>';
@@ -505,15 +504,6 @@
     openModal({ title: '정말 모두 지울까요?', body: '두 아이의 몬스터와 모든 기록이 사라져요. 백업이 없으면 되돌릴 수 없어요.' + shared(), yes: '모두 지우기', danger: true, act: function () { replaceWhole(R.newState()); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go(HOME); toast('처음 상태로 돌아왔어요.'); } });
   };
 
-  PANES.test = function () {
-    return '<section class="panel"><h2>시험 도구</h2><p>진화와 부화를 미리 시험해 볼 수 있어요. 처음 누를 때 지금 기록을 따로 저장해 두니, 끝나면 위의 "시험 전으로 되돌리기"를 눌러 주세요. 누른 뒤 아이 방에 들어가면 바로 볼 수 있어요.</p></section><div class="cols">' + R.KIDS.map(function (kid) {
-      var k = state.kids[kid], m = k.partner && k.monsters[k.partner];
-      return '<section class="panel"><h2>' + esc(nameOf(kid)) + '</h2>' + (m ? '<p>' + esc(nick(k.partner, m)) + ', ' + '확인 ' + m.count + '번, 알 조각 ' + k.shards + '개</p><div class="row">' + btn('t-evo', '진화 보기', { a: kid, off: m.gold }) + btn('t-egg', '알 완성하기', { a: kid, off: !R.missing(k).length }) + '</div>' : '<p>먼저 첫 짝꿍을 골라 주세요.</p>') + '</section>';
-    }).join('') + '</div>';
-  };
-  function test(fn, kid, msg) { if (!Store.loadTest()) { if (!Store.saveTest(state)) { toast('지금 기록을 저장하지 못해 시험을 시작하지 않았어요.'); return; } } if (fn(state, kid)) { save(); render(); toast(msg); } }
-  ACT['t-evo'] = function (kid) { test(R.testEvo, kid, '홈에서 ' + nameOf(kid) + '의 방에 들어가 보세요.'); };
-  ACT['t-egg'] = function (kid) { test(R.testEgg, kid, '홈에서 ' + nameOf(kid) + '의 방에 들어가 보세요.'); };
   ACT['test-back'] = function () { replaceState(R.normalize(Store.loadTest())); Store.saveTest(null); render(); toast('시험 전 기록으로 돌아왔어요.'); };
 
   ACT['modal-no'] = closeModal;

@@ -180,18 +180,6 @@ var Rules = (function () {
     s.settings.goal = { title: title, target: target }; s.goalNo = (s.goalNo || 0) + 1;
   }
 
-  /* ---- 시험 도구 ---- */
-  function testEvo(s, kid) {
-    var k = s.kids[kid], m = k.monsters[k.partner];
-    if (!m || level(m) >= 3) { return false; }
-    m.count = Math.max(m.count, EVO[level(m)]); return true;
-  }
-  function testEgg(s, kid) {
-    var k = s.kids[kid];
-    if (!k.partner || !missing(k).length) { return false; }
-    k.shards = Math.max(k.shards, eggCost(k)); return true;
-  }
-
   /* ---- 백업 읽기: 모르는 값은 버리고 빠진 값은 채운다 ---- */
   function int(v, d) { return typeof v === 'number' && isFinite(v) ? Math.floor(v) : d; }
   function str(v, d, max) { return typeof v === 'string' ? v.slice(0, max || 60) : d; }
@@ -276,7 +264,7 @@ var Rules = (function () {
     waiting: waiting, accept: accept, cancel: cancel, sendBack: sendBack, settle: settle,
     pendingEvo: pendingEvo, finishEvo: finishEvo, progress: progress,
     choosePartner: choosePartner, setPartner: setPartner, missing: missing, eggCost: eggCost, eggReady: eggReady, hatch: hatch,
-    eventsFor: eventsFor, goalReached: goalReached, newGoal: newGoal, testEvo: testEvo, testEgg: testEgg
+    eventsFor: eventsFor, goalReached: goalReached, newGoal: newGoal
   };
 }());
 if (typeof module !== 'undefined') { module.exports = Rules; }
