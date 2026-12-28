@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=794">
+<title>우리 집 몬스터: 어린이 안내서</title>
+<style>
+@font-face { font-family: Galmuri11; src: url(fonts/Galmuri11.woff2) format("woff2"); font-weight: 400; }
+@font-face { font-family: Galmuri11; src: url(fonts/Galmuri11-Bold.woff2) format("woff2"); font-weight: 700; }
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html { background: #52608f; }
+body { margin: 0; color: #1f2d5c; font: 400 19px/28px "Apple SD Gothic Neo", sans-serif; word-break: keep-all; }
+h1, h2, h3, b, .n, .btn, .mission { font-family: Galmuri11, "Apple SD Gothic Neo", sans-serif; font-weight: 700; }
+h1, h2, h3, p { margin: 0; }
+.page { position: relative; width: 794px; height: 1122px; margin: 0 auto; padding: 32px 36px 0; overflow: hidden; background: #c8eefb url(img/sky.png) 0 0 / 32px 800px repeat-x; page-break-after: always; break-after: page; }
+.page:last-of-type { page-break-after: auto; break-after: auto; }
+.page, .page *, .page :before, .page :after { image-rendering: pixelated; }
+.page > .grass { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: url(img/grass.png) 0 0 / 384px 56px; }
+h1 { font-size: 48px; line-height: 60px; } .sub { font-size: 22px; line-height: 32px; margin-bottom: 18px; }
+svg { display: block; }
+.step { position: relative; margin-bottom: 16px; padding: 16px 20px 18px 84px; background: #fffdf5; border: 4px solid #1f2d5c; box-shadow: inset 0 -4px 0 #e8dfc6, 4px 4px 0 rgba(48, 22, 62, .28); }
+.n { position: absolute; left: 16px; top: 16px; width: 48px; height: 48px; font-size: 24px; line-height: 40px; text-align: center; background: #ffd23f; border: 4px solid #1f2d5c; }
+h2 { font-size: 30px; line-height: 40px; margin: 3px 0 4px; } h3 { font-size: 20px; line-height: 28px; }
+.six { display: grid; grid-template-columns: repeat(6, 1fr); margin: 14px 0 0 -64px; border: 4px solid #1f2d5c; }
+.room { position: relative; height: 124px; background: 0 0 / 128px 128px; } .room:after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 36px; background: url(img/floor.png) 0 0 / 384px 64px; }
+.room svg { position: absolute; z-index: 1; left: 50%; margin-left: -45px; bottom: 6px; }
+.cap { padding: 6px 0 8px; text-align: center; background: #fff6df; } .cap b { display: block; font-size: 18px; line-height: 24px; } .cap span { font-size: 17px; line-height: 24px; }
+.six > div + div { border-left: 4px solid #1f2d5c; }
+.pairs { display: flex; align-items: center; margin-top: 12px; }
+.mission { flex: 1; display: flex; align-items: center; height: 60px; padding: 0 12px; font-size: 22px; background: #fffdf5; border: 4px solid #1f2d5c; box-shadow: inset 0 -4px 0 #e8dfc6; } .mission.on { background: #ffe998; box-shadow: inset 0 -4px 0 #ecc458; }
+.mission i { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-right: 12px; background: #fff; border: 4px solid #1f2d5c; }
+.arrow { flex: none; width: 24px; height: 28px; margin: 0 14px; }
+.side { display: flex; align-items: center; } .side > div { flex: 1; } .side > svg, .side > .art { flex: none; margin-left: 16px; }
+.grow { display: flex; align-items: flex-end; justify-content: space-between; margin: 14px 0 0 -64px; padding: 14px 12px 0; height: 232px; border: 4px solid #1f2d5c; background: url(img/floor.png) 0 100% / 384px 64px repeat-x, url(img/wall-hog.png) 0 0 / 128px 128px; }
+.grow > div { width: 24%; padding-bottom: 8px; } .grow svg { margin: 0 auto; }
+.grow p { width: 100%; margin-bottom: 8px; text-align: center; } .grow p b { padding: 2px 8px; background: #fffdf5; border: 4px solid #1f2d5c; font-size: 18px; line-height: 24px; display: inline-block; }
+.pieces { display: flex; align-items: center; margin-top: 10px; } .pieces svg { margin-right: 6px; } .pieces .arrow { margin: 0 14px 0 8px; } .pieces b { font-size: 20px; }
+.btn { display: inline-block; padding: 0 8px; font-size: 18px; line-height: 26px; background: #ffd23f; border: 2px solid #1f2d5c; } .btn.w { background: #fff; }
+.qa { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 16px; } .q { padding: 12px 16px 14px; background: #fff6df; border: 4px solid #1f2d5c; font-size: 18px; line-height: 26px; }
+</style>
+</head>
+<body>
+<section class="page">
+  <h1>우리 집 몬스터</h1>
+  <p class="sub">할 일을 하면 몬스터가 자라요. 이렇게 키워요!</p>
+  <div class="step"><span class="n">1</span><h2>첫 짝꿍을 골라요</h2>
+    <p>내 이름이 있는 방을 눌러요. 여섯 친구 중 마음에 드는 친구를 고르고 이름을 지어 줘요. 친구마다 좋아하는 일이 달라요.</p>
+    <div class="six" id="six"></div></div>
+  <div class="step"><span class="n">2</span><h2>할 일을 하고, 콕 눌러요</h2>
+    <p>다 한 일을 누르면 체크 표시가 생겨요. 잘못 눌렀으면 한 번 더 누르면 지워져요.</p>
+    <div class="pairs"><div class="mission"><i></i>이 닦기</div><span class="arrow"></span><div class="mission on"><i class="chk"></i>이 닦기</div></div></div>
+  <div class="step"><span class="n">3</span><div class="side"><div><h2>저녁에 확인받아요</h2>
+    <p>엄마나 아빠에게 "확인해 주세요!" 하고 말해요. 확인을 받아야 몬스터가 자라요.</p></div><span class="art" id="happy"></span></div></div>
+  <div class="qa">
+    <div class="q"><h3>할 일을 못 한 날은요?</h3>괜찮아요. 몬스터는 작아지지도, 떠나지도 않아요. 내일 다시 하면 돼요.</div>
+    <div class="q"><h3>안 했는데 눌러도 돼요?</h3>안 돼요. 진짜로 한 일만 눌러요. 몬스터와 하는 약속이에요.</div>
+  </div>
+  <div class="grass"></div>
+</section>
+<section class="page">
+  <div class="step"><span class="n">4</span><h2>몬스터가 쑥쑥 자라요</h2>
+    <p>짝꿍이 좋아하는 일을 하고 확인받으면 1번이 쌓여요. 많이 쌓이면 모습이 바뀌어요. 어떤 모습일까요?</p>
+    <div class="grow" id="grow"></div></div>
+  <div class="step"><span class="n">5</span><h2>알 조각을 모아요</h2>
+    <p>할 일을 거의 다 한 날에는 알 조각을 1개 받아요. 할 일이 5개면 4개를 하면 돼요.</p>
+    <div class="pieces" id="pieces"></div>
+    <p style="margin-top:8px">첫 알은 5개, 다음 알부터는 10개를 모아요. 알이 완성되면 <span class="btn">알 깨우기</span>를 누르고 알을 톡톡톡, 세 번 두드려요. 새 친구가 나와요!</p></div>
+  <div class="step"><span class="n">6</span><h2>도감을 채워요</h2>
+    <p>내 방에서 <span class="btn w">도감</span>을 누르면 만난 친구들이 보여요. 까만 그림자는 아직 못 만난 친구예요.</p></div>
+  <div class="qa">
+    <div class="q"><h3>짝꿍을 바꾸고 싶어요</h3>도감에서 <span class="btn w">짝꿍으로</span>를 눌러요. 비밀번호는 엄마나 아빠가 눌러 줘요.</div>
+    <div class="q"><h3>가족 목표는 뭐예요?</h3>우리가 한 일을 다 같이 모아요. 막대가 꽉 차면 온 가족이 약속한 일을 해요!</div>
+  </div>
+  <div class="grass"></div>
+</section>
+<script src="js/monsters.js"></script>
+<script>
+(function () {
+  function el(id) { return document.getElementById(id); }
+  function art(a, scale, opt) { var k = a.k || 1; return monsterSvg(a, opt || {}).replace('<svg ', '<svg width="' + (a.rows[0].length / k + 2) * scale + '" height="' + (a.rows.length / k + 2) * scale + '" '); }
+  var arrow = '<svg viewBox="0 0 6 7" width="24" height="28" shape-rendering="crispEdges"><path fill="#1f2d5c" d="M0 2h3v3h-3zM3 0h1v7h-1zM4 1h1v5h-1zM5 2h1v3h-1z"/></svg>';
+  var i, h = '', a, hog = MONSTERS.filter(function (m) { return m.id === 'hog'; })[0], moth = MONSTERS.filter(function (m) { return m.id === 'moth'; })[0];
+  MONSTERS.forEach(function (m) { h += '<div><div class="room" style="background-image:url(img/wall-' + m.id + '.png)">' + art(m.stages[0], 5) + '</div><div class="cap"><b>' + m.stages[0].name + '</b><span>' + m.routine + '</span></div></div>'; });
+  el('six').innerHTML = h;
+  document.querySelector('.chk').innerHTML = art(PIXELS.check, 2);
+  el('happy').innerHTML = art(moth.stages[0], 6);
+  h = '';
+  [['처음', 0], ['10번', 1], ['30번', 2], ['60번', 2, 1]].forEach(function (g) { h += '<div><p><b>' + g[0] + '</b></p>' + art(hog.stages[g[1]], 5, g[1] ? { shadow: '#3a4675', gold: g[2] ? '#ffc21a' : null } : {}) + '</div>'; });
+  el('grow').innerHTML = h;
+  h = ''; for (i = 0; i < 5; i++) { h += art(PIXELS.shard, 4); }
+  el('pieces').innerHTML = h + '<span class="arrow">' + arrow + '</span>' + art(PIXELS.egg[0], 3);
+  a = document.querySelector('.pairs .arrow'); a.innerHTML = arrow;
+}());
+</script>
+</body>
+</html>
