@@ -1,5 +1,5 @@
 /* 저장 담당. 화면과 규칙은 이 파일의 load/save만 부른다. ES5.
-   2차에서 구글 시트로 바꿀 때는 이 파일만 고친다. 그래서 load는 결과를 콜백으로 준다. */
+   기록은 늘 이 기기에 먼저 저장하고, 연결했으면 Sync가 구글 시트와 맞춘다. */
 var Store = (function () {
   var PREFIX = 'monster-home:';
   function read(name) {
@@ -17,6 +17,20 @@ var Store = (function () {
     /* 입력 중이던 글: 이 기기에만 둔다 */
     loadDrafts: function () { return read('drafts') || {}; },
     saveDrafts: function (d) { return write('drafts', d); },
+    /* 구글 시트 연결 정보: 이 기기에만 둔다 */
+    loadSync: function () { return read('sync'); },
+    saveSync: function (m) { return write('sync', m); },
+    /* 요청 하나를 보낸다. text/plain이라야 사전 확인 요청 없이 간다 */
+    send: function (conf, body, done) {
+      var x = new XMLHttpRequest(), over = false, k, b = { key: conf.key };
+      function end(err, r) { if (!over) { over = true; done(err, r); } }
+      for (k in body) { if (body.hasOwnProperty(k)) { b[k] = body[k]; } }
+      x.open('POST', 'https://script.google.com/macros/s/' + conf.id + '/exec'); x.timeout = 30000;
+      x.setRequestHeader('Content-Type', 'text/plain;charset=utf-8');
+      x.onload = function () { var r; try { r = JSON.parse(x.responseText); } catch (e) { end('page'); return; } end(null, r); };
+      x.onerror = x.ontimeout = x.onabort = function () { end('net'); };
+      x.send(JSON.stringify(b));
+    },
     /* 시험 도구를 쓰기 직전 상태 */
     loadTest: function () { return read('before-test'); },
     saveTest: function (state) { return write('before-test', state); }

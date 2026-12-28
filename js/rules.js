@@ -20,7 +20,7 @@ var Rules = (function () {
   function newMonster(name) { return { name: name || '', count: 0, stage: 1, gold: false }; }
   function newState() {
     return {
-      version: 1,
+      version: 1, epoch: '', goalNo: 0, /* epoch: 초기화나 복원을 구별한다 */
       settings: { names: { dad: '아빠', mom: '엄마', k1: '첫째', k2: '둘째' }, pin: '0000', goal: { title: '보드게임 하는 밤', target: 50 } },
       goalDone: 0,
       kids: { k1: newKid(), k2: newKid() },
@@ -170,7 +170,7 @@ var Rules = (function () {
   function goalReached(s) { return s.goalDone >= s.settings.goal.target; }
   function newGoal(s, title, target) {
     s.goalDone = Math.max(0, s.goalDone - s.settings.goal.target);
-    s.settings.goal = { title: title, target: target };
+    s.settings.goal = { title: title, target: target }; s.goalNo = (s.goalNo || 0) + 1;
   }
 
   /* ---- 시험 도구 ---- */
@@ -218,7 +218,7 @@ var Rules = (function () {
     for (k in s.settings.names) { if (s.settings.names.hasOwnProperty(k)) { s.settings.names[k] = str(n[k], '', 10) || s.settings.names[k]; } }
     if (/^\d{4}$/.test(x.settings.pin) && typeof x.settings.pin === 'string') { s.settings.pin = x.settings.pin; }
     s.settings.goal = { title: str(g.title, '', 30) || s.settings.goal.title, target: Math.max(1, int(g.target, 50)) };
-    s.goalDone = int(x.goalDone, 0);
+    s.goalDone = int(x.goalDone, 0); s.epoch = str(x.epoch, '', 20); s.goalNo = int(x.goalNo, 0);
     KIDS.forEach(function (kid) {
       var a = obj(obj(x.kids)[kid]), b = s.kids[kid], ms = obj(a.monsters);
       IDS.forEach(function (id) {

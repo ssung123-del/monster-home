@@ -14,7 +14,7 @@
     missions: '둘 다, 아침, 아침 먹고 양치하기, 양치, 매일\n둘 다, 낮, 책 20분 읽기, 독서, 매일\n첫째, 낮, 숙제하기, 공부, 평일\n둘째, 낮, 줄넘기 50번, 운동, 월수금\n둘 다, 저녁, 내 방 정리, 정리, 화목토일\n둘 다, 저녁, 9시 반에 잠자리 눕기, 잠자리, 매일',
     events: '아빠, 19:00, 회의, 1/5\n첫째, 16:00, 축구, 월수\n온 가족, 종일, 할머니 댁, 1/10'
   };
-  var state, drafts, today, ui = { view: 'home' }, last = Date.now(), timers = [], shownMinute = '', saveFailed = false, toastTimer = null;
+  var state, drafts, today, ui = { view: 'home' }, last = Date.now(), timers = [], shownMinute = '', saveFailed = false, toastTimer = null, sync = null, syncTimer = null, lastSync = 0, SYNC_MS = 30000;
   var app = document.getElementById('app'), modalBox = document.getElementById('modal'), toastBox = document.getElementById('toast');
 
   /* ---------------- 도우미 ---------------- */
@@ -50,6 +50,7 @@
   function save() {
     var ok = Store.save(state);
     if (ok === saveFailed) { saveFailed = !ok; }
+    if (sync && sync.on()) { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1500); }
     return ok;
   }
   function saveDraft(k, v) { if (v === null || v === '') { delete drafts[k]; } else { drafts[k] = v; } Store.saveDrafts(drafts); }
@@ -392,12 +393,69 @@
   ACT.del = function (kind, i) { var t = state[kind][+i].title; changeList(kind, state[kind].filter(function (x, j) { return j !== +i; })); render(); toast('"' + t + '" 삭제. 위의 버튼으로 되돌릴 수 있어요.'); };
 
   function field(id, label, value, attr) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" type="text" autocomplete="off" data-draft="set:' + id + '" value="' + esc(draft('set:' + id, value)) + '"' + (attr || '') + '>'; }
+  /* ---- 기기 함께 쓰기 ---- */
+  var SYNC_ERR = {
+    net: '인터넷에 연결되지 않았어요. 기록은 이 기기에 남아 있고, 연결되면 저절로 맞춰요.', key: '연결 주소가 맞지 않아요. 시트의 연결 주소를 다시 확인해 주세요.',
+    page: '구글 시트가 답하지 않아요. 배포할 때 액세스 권한을 "모든 사용자"로 했는지 확인해 주세요.', busy: '다른 기기가 저장하는 중이에요. 잠시 뒤 다시 맞춰요.',
+    old: '시트의 기록이 이 기기보다 오래됐어요. 연결을 끊고 다시 연결해 주세요.', big: '기록이 너무 커서 저장하지 못했어요.', bad: '시트가 기록을 읽지 못했어요. 잠시 뒤 다시 해 주세요.'
+  };
+  function shared() { return sync.on() ? ' 함께 쓰는 다른 기기도 똑같이 바뀌어요.' : ''; }
+  function syncLine() {
+    var st = sync.status();
+    if (Store.loadTest()) { return '시험 중에는 맞추기를 쉬어요.'; }
+    if (st.error) { return SYNC_ERR[st.error] || SYNC_ERR.bad; }
+    if (!st.at) { return '맞추는 중이에요.'; }
+    return (sync.waiting() ? '보낼 기록이 있어요. ' : '모두 맞췄어요. ') + '마지막 ' + clockText(new Date(st.at));
+  }
+  function syncPanel() {
+    if (!sync.on()) {
+      return '<div class="panel"><h2>기기 함께 쓰기</h2><p>구글 시트에 연결하면 아이패드와 휴대폰이 같은 기록을 써요.</p><label for="code">시트의 연결 주소를 붙여 넣어 주세요</label><input id="code" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="' + esc(ui.code || '') + '"><p class="err" id="code-err" role="alert"></p>' + btn('link', '연결하기', { cls: 'main' }) + '</div>';
+    }
+    return '<div class="panel"><h2>기기 함께 쓰기</h2><p id="sync-line" role="status">' + syncLine() + '</p><div class="row">' + btn('sync', '지금 맞추기', { cls: 'main' }) + btn('unlink', '연결 끊기') + '</div></div>';
+  }
+  function safe() { return !ui.modal && ['home', 'choose', 'kid', 'book', 'admin'].indexOf(ui.view) >= 0 && Date.now() - last > 700; }
+  function syncNow() { lastSync = Date.now(); sync.run(); }
+  function startSync() {
+    sync = Sync.create({
+      load: Store.loadSync, save: Store.saveSync, send: Store.send, ready: safe,
+      paused: function () { return !!Store.loadTest(); },
+      get: function () { return state; },
+      apply: function (s) {
+        var old = state, before = Sync.canon(state), a = document.activeElement, typing = a && /^(INPUT|TEXTAREA)$/.test(a.tagName);
+        state = R.normalize(s); R.syncDay(state, today); Store.save(state);
+        if (Sync.canon(state) === before) { return; }
+        /* 부모가 고치던 체크보다 아이가 새로 누른 체크가 먼저다 */
+        Object.keys(drafts).forEach(function (k) { var p = /^chk:([\d-]+)\|(k\d)$/.exec(k), x = p && R.getRec(old, p[2], p[1]), y = p && R.getRec(state, p[2], p[1]); if (p && (!y || !x || y.approved || Sync.canon(x.checks) !== Sync.canon(y.checks))) { saveDraft(k, null); } });
+        if (ui.view === 'choose' && state.kids[ui.kid].partner) { go('home'); return; }
+        if (!typing) { render(); }
+      },
+      changed: function () { var l = el('sync-line'); if (l) { l.textContent = syncLine(); } }
+    });
+  }
+  function link(conf) {
+    function fail(e) { if (el('code-err')) { el('code-err').textContent = SYNC_ERR[e] || SYNC_ERR.bad; } else { toast(SYNC_ERR[e] || SYNC_ERR.bad); } }
+    function join() { sync.connect(conf, function (e) { if (e) { fail(e); return; } ui.code = ''; if (ui.view === 'admin') { render(); } toast('연결했어요. 이제 기록이 저절로 맞춰져요.'); }); }
+    var used = state.missions.length || state.events.length || state.kids.k1.partner || state.kids.k2.partner;
+    toast('연결을 확인하고 있어요.');
+    sync.probe(conf, function (e, some) {
+      if (e) { fail(e); return; }
+      if (some && used) { openModal({ title: '시트의 기록을 가져올까요?', body: '시트에 이미 기록이 있어요. 가져오면 이 기기에 있던 기록은 사라져요.', no: '그만두기', yes: '가져오기', danger: true, act: join }); } else { join(); }
+    });
+  }
+  ACT.link = function () {
+    var c = Sync.parseCode(el('code').value); ui.code = el('code').value;
+    if (!c) { el('code-err').textContent = '연결 주소가 아니에요. 시트의 "연결 주소" 칸을 통째로 복사해 주세요.'; return; }
+    el('code-err').textContent = ''; link(c);
+  };
+  ACT.sync = function () { if (el('sync-line')) { el('sync-line').textContent = '맞추는 중이에요.'; } setTimeout(syncNow, 800); };
+  ACT.unlink = function () { openModal({ title: '연결을 끊을까요?', body: '이 기기의 기록은 그대로 남고, 앞으로는 다른 기기와 맞추지 않아요.', yes: '연결 끊기', act: function () { sync.disconnect(); render(); toast('연결을 끊었어요.'); } }); };
+
   PANES.set = function () {
     var n = state.settings.names, g = state.settings.goal;
     return '<div class="cols"><section><div class="panel"><h2>이름</h2><div class="pair"><div>' + field('dad', '아빠', n.dad, ' maxlength="10"') + '</div><div>' + field('mom', '엄마', n.mom, ' maxlength="10"') + '</div><div>' + field('k1', '첫째', n.k1, ' maxlength="10"') + '</div><div>' + field('k2', '둘째', n.k2, ' maxlength="10"') + '</div></div>' + btn('save-names', '이름 저장', { cls: 'main' }) + '</div>' +
       '<div class="panel"><h2>공동 목표</h2>' + (R.goalReached(state) ? '<p class="warn">목표를 채웠어요! 약속을 함께 즐긴 뒤 새 목표를 시작하세요. 넘친 ' + (state.goalDone - g.target) + '개는 이어져요.</p>' : '<p>지금 ' + Math.max(0, state.goalDone) + ' / ' + g.target + '개</p>') + field('goal', '무엇을 할까요', g.title, ' maxlength="30"') + field('target', '모을 미션 수', g.target, ' maxlength="3" inputmode="numeric"') + '<p class="err" id="goal-err" role="alert"></p>' + (R.goalReached(state) ? btn('new-goal', '새 목표 시작', { cls: 'main' }) : btn('save-goal', '목표 저장', { cls: 'main' })) + '</div>' +
       '<div class="panel"><h2>비밀번호</h2><label for="p1">새 비밀번호 네 자리</label><input id="p1" type="tel" maxlength="4" autocomplete="off"><label for="p2">한 번 더</label><input id="p2" type="tel" maxlength="4" autocomplete="off"><p class="err" id="pin-err" role="alert"></p>' + btn('save-pin', '비밀번호 바꾸기', { cls: 'main' }) + '</div></section>' +
-      '<section><div class="panel"><h2>백업</h2><p>모든 기록을 글로 복사해요. 메모 앱이나 나에게 보내는 메시지에 붙여 두세요. 이름과 비밀번호도 들어 있으니 공개된 곳에는 올리지 마세요.</p>' + btn('backup', '백업 복사하기', { cls: 'main' }) + '<textarea id="backup" class="off" rows="4" readonly aria-label="백업 글"></textarea></div>' +
+      '<section>' + syncPanel() + '<div class="panel"><h2>백업</h2><p>모든 기록을 글로 복사해요. 메모 앱이나 나에게 보내는 메시지에 붙여 두세요. 이름과 비밀번호도 들어 있으니 공개된 곳에는 올리지 마세요.</p>' + btn('backup', '백업 복사하기', { cls: 'main' }) + '<textarea id="backup" class="off" rows="4" readonly aria-label="백업 글"></textarea></div>' +
       '<div class="panel"><h2>복원</h2><label for="restore">백업 글을 붙여 넣어 주세요</label><textarea id="restore" rows="4" data-draft="restore">' + esc(draft('restore', '')) + '</textarea><p class="err" id="re-err" role="alert"></p>' + btn('restore', '복원하기') + '</div>' +
       '<div class="panel"><h2>초기화</h2><p>몬스터, 미션, 일정, 설정을 모두 지워요. 먼저 백업해 두세요.</p>' + btn('reset', '모두 지우기', { cls: 'danger' }) + '</div></section></div>';
   };
@@ -431,14 +489,15 @@
     t.contentEditable = 'false'; t.readOnly = true;
     toast(ok ? '백업을 복사했어요. 메모 앱에 붙여 두세요.' : '자동 복사가 안 돼요. 아래 글을 길게 눌러 모두 선택한 뒤 복사해 주세요.');
   };
+  function replaceWhole(s) { s.epoch = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); replaceState(s); } /* 다른 기기도 통째로 바뀐다 */
   function replaceState(s) { state = s; R.syncDay(state, today); save(); }
   ACT.restore = function () {
     var r = R.parseBackup(el('restore').value);
     if (r.error) { el('re-err').textContent = r.error; return; }
-    openModal({ title: '이 백업으로 바꿀까요?', body: '지금 기록은 사라지고 백업의 기록이 들어와요. 미션 ' + r.state.missions.length + '개, 일정 ' + r.state.events.length + '개가 들어 있어요.', yes: '복원하기', danger: true, act: function () { replaceState(r.state); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go('home'); toast('백업을 복원했어요.'); } });
+    openModal({ title: '이 백업으로 바꿀까요?', body: '지금 기록은 사라지고 백업의 기록이 들어와요. 미션 ' + r.state.missions.length + '개, 일정 ' + r.state.events.length + '개가 들어 있어요.' + shared(), yes: '복원하기', danger: true, act: function () { replaceWhole(r.state); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go('home'); toast('백업을 복원했어요.'); } });
   };
   ACT.reset = function () {
-    openModal({ title: '정말 모두 지울까요?', body: '두 아이의 몬스터와 모든 기록이 사라져요. 백업이 없으면 되돌릴 수 없어요.', yes: '모두 지우기', danger: true, act: function () { replaceState(R.newState()); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go('home'); toast('처음 상태로 돌아왔어요.'); } });
+    openModal({ title: '정말 모두 지울까요?', body: '두 아이의 몬스터와 모든 기록이 사라져요. 백업이 없으면 되돌릴 수 없어요.' + shared(), yes: '모두 지우기', danger: true, act: function () { replaceWhole(R.newState()); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go('home'); toast('처음 상태로 돌아왔어요.'); } });
   };
 
   PANES.test = function () {
@@ -466,6 +525,7 @@
   /* tapping: 누르는 순간에는 시계 때문에 화면을 다시 그리지 않는다. 그리면 누름이 사라진다 */
   function tick(tapping) {
     var changed = checkDay();
+    if (sync.on() && !document.hidden && Date.now() - lastSync > (sync.waiting() && !sync.status().error ? 3000 : SYNC_MS)) { syncNow(); }
     if (Date.now() - last > IDLE_MS && ui.view !== 'home') { last = Date.now(); go('home'); return; }
     if (changed && ['evo', 'egg', 'name', 'pin'].indexOf(ui.view) < 0) { if (ui.modal) { closeModal(); } render(); }
     else if (tapping !== true && !ui.modal && ui.view === 'home' && shownMinute !== clockText(new Date())) { render(); }
@@ -506,14 +566,17 @@
   });
   document.addEventListener('touchstart', touch, { passive: true });
   window.addEventListener('scroll', touch, { passive: true });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { lastSync = 0; tick(); } });
   window.addEventListener('pageshow', function () { if (state) { tick(); } });
   var shape = narrow() + '' + tall();
   window.addEventListener('resize', function () { if (narrow() + '' + tall() !== shape) { shape = narrow() + '' + tall(); if (['evo', 'name', 'admin', 'pin'].indexOf(ui.view) < 0) { render(); } } });
 
   Store.load(function (saved) {
     state = saved && saved.version === 1 ? R.normalize(saved) : R.newState();
-    drafts = Store.loadDrafts(); today = R.dateKey(new Date());
+    drafts = Store.loadDrafts(); today = R.dateKey(new Date()); startSync();
     R.syncDay(state, today); save(); render(); setInterval(function () { tick(); }, 1000);
+    /* 연결 주소로 열었으면 바로 연결한다. 홈 화면에 추가한 아이콘도 이 주소를 기억한다 */
+    var c = Sync.parseCode(window.location.hash);
+    if (c && !sync.on()) { link(c); }
   });
 }());
