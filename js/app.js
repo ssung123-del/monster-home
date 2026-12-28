@@ -490,7 +490,7 @@
       },
       changed: function () {
         var l = el('sync-line'), e = sync.status().error; if (l) { l.textContent = syncLine(); }
-        if (asked) { asked = false; relabel(); toast(e ? syncLine() : '새로 맞췄어요.'); if (!e) { fresh(true); } }
+        if (asked) { asked = false; relabel(); toast(e ? syncLine() : '새로 맞췄어요. 앱은 ' + buildText() + ' 판이에요.'); if (!e) { fresh(true); } }
       }
     });
   }
@@ -607,19 +607,26 @@
     var changed = checkDay();
     Mood.apply();
     if (sync.on() && !document.hidden && Math.abs(Date.now() - lastSync) > (sync.waiting() && !sync.status().error ? 3000 : SYNC_MS)) { syncNow(); }
-    if (!document.hidden && Date.now() - lastBuild > 1200000 && Date.now() - last > 60000) { fresh(); }
+    if (!document.hidden && Math.abs(Date.now() - lastBuild) > FRESH_MS) { fresh(); }
     if (!PARENT && Date.now() - last > IDLE_MS && ui.view !== 'home') { last = Date.now(); go('home'); return; }
     if (changed && ['evo', 'egg', 'name', 'pin'].indexOf(ui.view) < 0) { if (ui.modal) { closeModal(); } render(); }
     else if (tapping !== true && !ui.modal && ui.view === 'home' && shownMinute !== clockText(new Date())) { render(); }
   }
-  /* 늘 켜 두는 아이패드가 옛날 앱에 머물지 않게, 새 판이 올라왔으면 쉬는 동안 새로 연다 */
-  var BUILD = document.querySelector('meta[name="build"]').getAttribute('content'), lastBuild = Date.now();
-  function fresh(now) {
-    var x = new XMLHttpRequest();
+  /* 새 판이 올라왔으면 새로 연다: 앱을 열 때, 다시 볼 때, 켜 둔 동안 10분마다, 새로 고침을 누를 때.
+     홈 화면 앱은 옛 화면을 기억해 두고 쓰므로 주소에 판 번호를 붙여 새 화면을 받는다 */
+  var BUILD = document.querySelector('meta[name="build"]').getAttribute('content'), lastBuild = 0, FRESH_MS = 600000;
+  function fresh(asking) {
+    var x = new XMLHttpRequest(), at = last;
     lastBuild = Date.now(); x.open('GET', window.location.pathname + '?t=' + lastBuild);
-    x.onload = function () { var m = /name="build" content="([^"]+)"/.exec(x.responseText); if (x.status === 200 && m && m[1] !== BUILD && !ui.modal && ui.view === HOME && (now || Date.now() - last > 60000) && !sync.waiting()) { window.location.reload(); } };
+    x.onload = function () {
+      var m = /name="build" content="([^"]+)"/.exec(x.responseText), a = document.activeElement, typing = a && /^(INPUT|TEXTAREA)$/.test(a.tagName);
+      if (x.status !== 200 || !m || m[1] === BUILD || window.location.search.indexOf('b=' + m[1]) >= 0) { return; }
+      if (ui.modal || ui.view !== HOME || typing || saveFailed || (!asking && last !== at)) { lastBuild = Date.now() - FRESH_MS + 60000; return; } /* 쓰는 중이면 1분 뒤 다시 본다 */
+      window.location.replace(window.location.pathname + '?b=' + m[1] + window.location.hash);
+    };
     x.send();
   }
+  function buildText() { var m = /^\d{4}(\d\d)(\d\d)(\d\d)(\d\d)/.exec(BUILD); return m ? +m[1] + '월 ' + +m[2] + '일 ' + m[3] + ':' + m[4] : '시험'; }
   function touch() { last = Date.now(); }
 
   document.addEventListener('click', function (e) {
@@ -655,7 +662,7 @@
   });
   document.addEventListener('touchstart', touch, { passive: true });
   window.addEventListener('scroll', touch, { passive: true });
-  document.addEventListener('visibilitychange', function () { if (document.hidden) { if (sync) { sync.flush(); } } else { lastSync = 0; tick(); } });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { if (sync) { sync.flush(); } } else { lastSync = 0; lastBuild = 0; tick(); } });
   window.addEventListener('pagehide', function () { if (sync) { sync.flush(); } });
   window.addEventListener('pageshow', function () { if (state) { tick(); } });
   var shape = narrow() + '' + tall();
