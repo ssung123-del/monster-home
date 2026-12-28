@@ -4,8 +4,8 @@ var Rules = (function () {
   var ROUTINES = { bean: '운동', cloud: '잠자리', sock: '정리', hog: '공부', brush: '양치', moth: '독서' };
   var SLOTS = ['아침', '낮', '저녁'];
   var KIDS = ['k1', 'k2'];
-  var EVO = [10, 30, 60];
-  var KEEP_DAYS = 60, BACKLOG_DAYS = 7, KEEP_APPROVALS = 20;
+  var EVO = [50, 150, 300]; /* 확인받은 일의 수. 하루 다섯 개면 열흘, 한 달, 두 달 */
+  var KEEP_DAYS = 60, LATE_DAYS = 7;
 
   /* ---- 날짜: 'YYYY-MM-DD', 항상 기기 현지 시간 ---- */
   function two(n) { return (n < 10 ? '0' : '') + n; }
@@ -20,103 +20,115 @@ var Rules = (function () {
   function newMonster(name) { return { name: name || '', count: 0, stage: 1, gold: false }; }
   function newState() {
     return {
-      version: 1, epoch: '', goalNo: 0, /* epoch: 초기화나 복원을 구별한다 */
+      version: 1, app: 2, epoch: '', goalNo: 0, /* app: 하나씩 확인하는 앱이 저장했다는 표시. epoch: 초기화나 복원을 구별한다 */
       settings: { names: { dad: '아빠', mom: '엄마', k1: '첫째', k2: '둘째' }, pin: '0000', goal: { title: '보드게임 하는 밤', target: 50 } },
       goalDone: 0,
       kids: { k1: newKid(), k2: newKid() },
-      missions: [], events: [], days: {}, approvals: [],
+      missions: [], events: [], days: {}, approvals: [], /* approvals: 예전 형식 자리. 시트 스크립트가 찾는다 */
       prev: { missions: null, events: null }
     };
   }
 
-  /* ---- 미션과 하루 기록 ---- */
+  /* ---- 미션과 하루 기록 ----
+     미션은 days(요일 반복), date(그날 하루), from~due(그날까지) 가운데 하나를 갖는다.
+     하루 기록: list 그날 할 일 / checks 했다고 누른 것 / ok 부모가 확인한 것(값은 그때 자란 몬스터) / redo 다시 해 볼 것 / shard 그날 받은 알 조각 */
   function keyOf(m) { return m.slot + '|' + m.title; }
+  function timeOf(m) { return /^일정/.test(m.slot) ? m.slot.slice(3) : ''; }
+  function isEvent(m) { return /^일정/.test(m.slot); }
   function forKid(m, kid) { return m.who === kid || m.who === 'both'; }
+  function newRec() { return { partner: null, list: [], checks: {}, ok: {}, redo: {}, shard: 0, approved: false }; }
+  function getRec(s, kid, date) { return (s.days[date] && s.days[date][kid]) || null; }
+  function find(rec, key) { var i; for (i = 0; rec && i < rec.list.length; i++) { if (keyOf(rec.list[i]) === key) { return rec.list[i]; } } return null; }
+  /* 기한이 있는 일을 앞선 날에 이미 했는지 */
+  function didBefore(s, kid, m, date) {
+    var d, rec, x;
+    for (d in s.days) { if (s.days.hasOwnProperty(d) && d < date && d >= m.from) { rec = s.days[d][kid]; x = find(rec, keyOf(m)); if (x && x.due === m.due && rec.checks[keyOf(m)]) { return true; } } }
+    return false;
+  }
+  function falls(s, kid, m, date) {
+    if (m.date) { return m.date === date; }
+    if (m.due) { return m.from <= date && date <= addDays(m.due, LATE_DAYS) && !didBefore(s, kid, m, date); }
+    return m.days.indexOf(weekday(date)) >= 0;
+  }
   function missionsFor(s, kid, date) {
-    var wd = weekday(date), out = [], i, j, m;
+    var out = [], seen = {}, i, j, m, x;
+    function add(it) { if (!seen[keyOf(it)]) { seen[keyOf(it)] = 1; out.push(it); } }
+    eventsFor(s, kid, date, false).forEach(function (e) { add({ slot: '일정' + (e.time ? ' ' + e.time : ''), title: e.title, routine: '' }); });
     for (i = 0; i < SLOTS.length; i++) {
       for (j = 0; j < s.missions.length; j++) {
         m = s.missions[j];
-        if (m.slot === SLOTS[i] && forKid(m, kid) && m.days.indexOf(wd) >= 0) { out.push({ slot: m.slot, title: m.title, routine: m.routine }); }
+        if (m.slot === SLOTS[i] && forKid(m, kid) && falls(s, kid, m, date)) { x = { slot: m.slot, title: m.title, routine: m.routine }; if (m.due) { x.due = m.due; } add(x); }
       }
     }
     return out;
   }
   /* 오늘 기록을 지금 미션과 짝꿍에 맞춘다. 날이 바뀌면 더 부르지 않으므로 마지막 모습이 남는다 */
   function syncDay(s, date) {
-    var day = s.days[date] || (s.days[date] = {}), i, kid, rec, d, old = addDays(date, -KEEP_DAYS);
-    for (i = 0; i < KIDS.length; i++) {
-      kid = KIDS[i];
-      rec = day[kid] || (day[kid] = { partner: null, list: [], checks: {}, approved: false });
-      if (!rec.approved) { rec.list = missionsFor(s, kid, date); rec.partner = s.kids[kid].partner; }
-    }
+    var day = s.days[date] || (s.days[date] = {}), d, old = addDays(date, -KEEP_DAYS);
+    KIDS.forEach(function (kid) {
+      var rec = day[kid] || (day[kid] = newRec()), list = missionsFor(s, kid, date), has = {};
+      list.forEach(function (m) { has[keyOf(m)] = 1; });
+      rec.list = list.concat(rec.list.filter(function (m) { return !has[keyOf(m)] && rec.ok.hasOwnProperty(keyOf(m)); }));
+      rec.partner = s.kids[kid].partner; stamp(rec);
+    });
     for (d in s.days) { if (s.days.hasOwnProperty(d) && d < old) { delete s.days[d]; } }
   }
-  function getRec(s, kid, date) { return (s.days[date] && s.days[date][kid]) || null; }
+  function doneCount(rec) { return rec.list.filter(function (m) { return rec.checks[keyOf(m)]; }).length; }
+  function okCount(rec) { return Object.keys(rec.ok).length; }
+  function stamp(rec) { var n = doneCount(rec); rec.approved = n > 0 && okCount(rec) >= n; } /* 시트의 읽는 표가 쓴다 */
+  function need(total) { return total ? Math.max(1, Math.floor(total * 8 / 10)) : 0; }
+  /* 기한이 남은 일은 아직 안 해도 그날의 성공에 넣지 않는다 */
+  function needOf(rec, date) { return need(rec.list.filter(function (m) { return !m.due || m.due === date || rec.checks[keyOf(m)]; }).length); }
+  function status(s, kid, date) {
+    var rec = getRec(s, kid, date), done = doneCount(rec), ok = okCount(rec);
+    return { total: rec.list.length, done: done, ok: ok, waiting: done - ok, need: needOf(rec, date) };
+  }
   function toggle(s, kid, date, key) {
     var rec = getRec(s, kid, date);
-    if (!rec || rec.approved) { return false; }
-    if (rec.checks[key]) { delete rec.checks[key]; } else { rec.checks[key] = true; }
-    return true;
-  }
-  function doneCount(rec, checks) {
-    var n = 0, i; checks = checks || rec.checks;
-    for (i = 0; i < rec.list.length; i++) { if (checks[keyOf(rec.list[i])]) { n++; } }
-    return n;
-  }
-  function need(total) { return total ? Math.max(1, Math.floor(total * 8 / 10)) : 0; }
-  function backlog(s, kid, today) {
-    var out = [], i, d, rec;
-    for (i = BACKLOG_DAYS; i >= 1; i--) {
-      d = addDays(today, -i); rec = getRec(s, kid, d);
-      if (rec && !rec.approved && doneCount(rec) > 0) { out.push(d); }
-    }
-    return out;
-  }
-  function pendingGoal(s, today) {
-    var n = 0, i, j, days, rec;
-    for (i = 0; i < KIDS.length; i++) {
-      days = backlog(s, KIDS[i], today).concat([today]);
-      for (j = 0; j < days.length; j++) { rec = getRec(s, KIDS[i], days[j]); if (rec && !rec.approved) { n += doneCount(rec); } }
-    }
-    return n;
+    if (!rec || rec.ok.hasOwnProperty(key)) { return false; }
+    if (rec.checks[key]) { delete rec.checks[key]; } else { rec.checks[key] = true; delete rec.redo[key]; }
+    stamp(rec); return true;
   }
 
-  /* ---- 승인 ---- */
-  /* 승인하면 무엇을 받는지 계산만 한다 */
-  function preview(s, kid, date, checks) {
-    var rec = getRec(s, kid, date), i, m, r, k = s.kids[kid];
-    if (!rec || rec.approved || !rec.list.length) { return null; }
-    r = { done: doneCount(rec, checks), total: rec.list.length, need: need(rec.list.length), partner: null, shards: 0 };
-    r.success = r.done >= r.need;
-    if (r.success && missing(k).length) { r.shards = 1; }
-    for (i = 0; i < rec.list.length; i++) {
-      m = rec.list[i];
-      if (rec.partner && k.monsters[rec.partner] && m.routine === rec.partner && (checks || rec.checks)[keyOf(m)]) { r.partner = rec.partner; }
-    }
-    return r;
+  /* ---- 부모 확인: 하나씩 ---- */
+  function waiting(s) {
+    var out = [];
+    Object.keys(s.days).sort().forEach(function (d) {
+      KIDS.forEach(function (kid) {
+        var rec = s.days[d][kid];
+        if (rec) { rec.list.forEach(function (m) { var k = keyOf(m); if (rec.checks[k] && !rec.ok.hasOwnProperty(k)) { out.push({ kid: kid, date: d, key: k, item: m }); } }); }
+      });
+    });
+    return out;
   }
-  function approve(s, kid, date, checks) {
-    var r = preview(s, kid, date, checks), rec = getRec(s, kid, date), k = s.kids[kid];
-    if (!r) { return null; }
-    s.approvals.push({ kid: kid, date: date, partner: r.partner, shards: r.shards, done: r.done, checks: rec.checks });
-    if (s.approvals.length > KEEP_APPROVALS) { s.approvals.shift(); }
-    if (checks) { rec.checks = checks; }
-    rec.approved = true;
-    k.shards += r.shards; s.goalDone += r.done;
-    if (r.partner) { k.monsters[r.partner].count++; }
-    return r;
+  function earned(rec, date) { var n = needOf(rec, date); return n > 0 && okCount(rec) >= n; }
+  function accept(s, kid, date, key) {
+    var rec = getRec(s, kid, date), k = s.kids[kid], p, shard;
+    if (!find(rec, key) || !rec.checks[key] || rec.ok.hasOwnProperty(key)) { return null; }
+    p = rec.partner && k.monsters[rec.partner] ? rec.partner : '';
+    rec.ok[key] = p; s.goalDone++; if (p) { k.monsters[p].count++; }
+    shard = !rec.shard && missing(k).length > 0 && earned(rec, date);
+    if (shard) { rec.shard = 1; k.shards++; }
+    stamp(rec); return { shard: shard, partner: p };
   }
   /* 숫자만 되돌린다. 이미 본 진화와 깨어난 몬스터는 남는다. 조각은 음수(빚)가 될 수 있다 */
-  function undoApproval(s) {
-    var a = s.approvals.pop(), rec, k;
-    if (!a) { return null; }
-    k = s.kids[a.kid]; rec = getRec(s, a.kid, a.date);
-    if (rec) { rec.approved = false; rec.checks = a.checks; }
-    k.shards -= a.shards; s.goalDone -= a.done;
-    if (a.partner && k.monsters[a.partner]) { k.monsters[a.partner].count = Math.max(0, k.monsters[a.partner].count - 1); }
-    return a;
+  function cancel(s, kid, date, key) {
+    var rec = getRec(s, kid, date), k = s.kids[kid], p;
+    if (!rec || !rec.ok.hasOwnProperty(key)) { return false; }
+    p = rec.ok[key]; delete rec.ok[key]; s.goalDone--; if (p && k.monsters[p]) { k.monsters[p].count--; }
+    if (rec.shard && !earned(rec, date)) { rec.shard = 0; k.shards--; }
+    stamp(rec); return true;
   }
+  /* 다시 해 보자. 지난 날의 일은 다시 할 수 없으니 체크만 풀리고, 기한이 있는 일은 오늘 다시 나온다 */
+  function sendBack(s, kid, date, key, today) {
+    var rec = getRec(s, kid, date), m = find(rec, key);
+    if (!m || !rec.checks[key] || rec.ok.hasOwnProperty(key)) { return false; }
+    delete rec.checks[key];
+    if (date === today) { rec.redo[key] = true; } else if (m.due) { syncDay(s, today); if (find(getRec(s, kid, today), key)) { getRec(s, kid, today).redo[key] = true; } }
+    stamp(rec); return true;
+  }
+  /* 합친 뒤: 두 기기의 확인을 더해 성공한 날에 알 조각을 표시한다 */
+  function settle(s) { Object.keys(s.days).forEach(function (d) { KIDS.forEach(function (kid) { var r = s.days[d][kid]; if (r) { if (!r.shard && missing(s.kids[kid]).length && earned(r, d)) { r.shard = 1; } stamp(r); } }); }); }
 
   /* ---- 진화 ---- */
   function level(m) { return m.gold ? 3 : m.stage - 1; } /* 이미 본 단계: 0,1,2, 황금 3 */
@@ -153,11 +165,6 @@ var Rules = (function () {
     k.shards -= eggCost(k); k.hatched++; k.monsters[id] = newMonster(''); k.naming = id;
     return id;
   }
-  function partnerMissing(s, kid) {
-    var p = s.kids[kid].partner;
-    return !!p && !s.missions.some(function (m) { return forKid(m, kid) && m.routine === p; });
-  }
-
   /* ---- 일정 ---- */
   function eventsFor(s, who, date, withShared) {
     var wd = weekday(date), kid = KIDS.indexOf(who) >= 0;
@@ -174,21 +181,15 @@ var Rules = (function () {
   }
 
   /* ---- 시험 도구 ---- */
-  function reopenToday(s, kid, today) {
-    var rec = getRec(s, kid, today);
-    s.approvals = s.approvals.filter(function (a) { return !(a.kid === kid && a.date === today); });
-    if (rec) { rec.approved = false; }
-    syncDay(s, today);
-  }
-  function testEvo(s, kid, today) {
+  function testEvo(s, kid) {
     var k = s.kids[kid], m = k.monsters[k.partner];
     if (!m || level(m) >= 3) { return false; }
-    m.count = EVO[level(m)] - 1; reopenToday(s, kid, today); return true;
+    m.count = Math.max(m.count, EVO[level(m)]); return true;
   }
-  function testEgg(s, kid, today) {
+  function testEgg(s, kid) {
     var k = s.kids[kid];
     if (!k.partner || !missing(k).length) { return false; }
-    k.shards = eggCost(k) - 1; reopenToday(s, kid, today); return true;
+    k.shards = Math.max(k.shards, eggCost(k)); return true;
   }
 
   /* ---- 백업 읽기: 모르는 값은 버리고 빠진 값은 채운다 ---- */
@@ -200,8 +201,12 @@ var Rules = (function () {
   function cleanDays(v) { return arr(v).filter(function (d, i, a) { return d === Math.floor(d) && d >= 0 && d <= 6 && a.indexOf(d) === i; }); }
   function cleanMissions(v) {
     return arr(v).map(obj).filter(function (m) {
-      return ['k1', 'k2', 'both'].indexOf(m.who) >= 0 && SLOTS.indexOf(m.slot) >= 0 && typeof m.title === 'string' && m.title && cleanDays(m.days).length;
-    }).map(function (m) { return { who: m.who, slot: m.slot, title: str(m.title), routine: routineOf(m.routine), days: cleanDays(m.days) }; });
+      return ['k1', 'k2', 'both'].indexOf(m.who) >= 0 && SLOTS.indexOf(m.slot) >= 0 && typeof m.title === 'string' && m.title && (isDate(m.date) || (isDate(m.due) && isDate(m.from)) || cleanDays(m.days).length);
+    }).map(function (m) {
+      var o = { who: m.who, slot: m.slot, title: str(m.title), routine: routineOf(m.routine) };
+      if (isDate(m.date)) { o.date = m.date; } else if (isDate(m.due) && isDate(m.from)) { o.from = m.from; o.due = m.due; } else { o.days = cleanDays(m.days); }
+      return o;
+    });
   }
   function cleanEvents(v) {
     return arr(v).map(obj).filter(function (e) {
@@ -213,6 +218,19 @@ var Rules = (function () {
     });
   }
   function cleanChecks(v) { var o = {}, k; v = obj(v); for (k in v) { if (v.hasOwnProperty(k) && v[k] === true) { o[k] = true; } } return o; }
+  function cleanRec(x, old) {
+    var r = newRec(), v = obj(x), ok = obj(v.ok), first = old && old.partner;
+    r.partner = routineOf(v.partner) || null; r.checks = cleanChecks(v.checks); r.redo = cleanChecks(v.redo); r.shard = v.shard === 1 ? 1 : 0;
+    r.list = arr(v.list).map(obj).filter(function (m) { return (SLOTS.indexOf(m.slot) >= 0 || /^일정( \d\d:\d\d)?$/.test(m.slot)) && typeof m.title === 'string'; }).map(function (m) { var o = { slot: m.slot, title: str(m.title), routine: routineOf(m.routine) }; if (isDate(m.due)) { o.due = m.due; } return o; });
+    r.list.forEach(function (m) {
+      var k = keyOf(m);
+      if (!r.checks[k]) { return; }
+      if (ok.hasOwnProperty(k)) { r.ok[k] = routineOf(ok[k]); }
+      else if (v.approved === true && !v.ok) { r.ok[k] = first ? routineOf(first) : ''; first = null; } /* 하루치를 한 번에 승인하던 때의 기록 */
+    });
+    if (v.approved === true && !v.ok) { r.shard = old ? (old.shards === 1 ? 1 : 0) : okCount(r) >= need(r.list.length) && r.list.length ? 1 : 0; }
+    stamp(r); return r;
+  }
   function normalize(x) {
     var s = newState(), n = obj(obj(x.settings).names), g = obj(obj(x.settings).goal), k, d, i;
     for (k in s.settings.names) { if (s.settings.names.hasOwnProperty(k)) { s.settings.names[k] = str(n[k], '', 10) || s.settings.names[k]; } }
@@ -237,16 +255,10 @@ var Rules = (function () {
       if (!isDate(d)) { continue; }
       s.days[d] = {};
       for (i = 0; i < KIDS.length; i++) {
-        k = obj(obj(x.days[d])[KIDS[i]]);
-        s.days[d][KIDS[i]] = {
-          partner: routineOf(k.partner) || null, checks: cleanChecks(k.checks), approved: k.approved === true,
-          list: arr(k.list).map(obj).filter(function (m) { return SLOTS.indexOf(m.slot) >= 0 && typeof m.title === 'string'; }).map(function (m) { return { slot: m.slot, title: str(m.title), routine: routineOf(m.routine) }; })
-        };
+        k = KIDS[i];
+        s.days[d][k] = cleanRec(obj(x.days[d])[k], arr(x.approvals).map(obj).filter(function (a) { return a.kid === k && a.date === d; })[0]);
       }
     }
-    s.approvals = arr(x.approvals).map(obj).filter(function (a) { return KIDS.indexOf(a.kid) >= 0 && isDate(a.date); }).map(function (a) {
-      return { kid: a.kid, date: a.date, partner: routineOf(a.partner) || null, shards: a.shards === 1 ? 1 : 0, done: Math.max(0, int(a.done, 0)), checks: cleanChecks(a.checks) };
-    });
     return s;
   }
   function parseBackup(text) {
@@ -260,10 +272,10 @@ var Rules = (function () {
     IDS: IDS, ROUTINES: ROUTINES, SLOTS: SLOTS, KIDS: KIDS,
     dateKey: dateKey, toDate: toDate, addDays: addDays, weekday: weekday, isDate: isDate,
     newState: newState, newMonster: newMonster, normalize: normalize, parseBackup: parseBackup,
-    keyOf: keyOf, missionsFor: missionsFor, syncDay: syncDay, getRec: getRec, toggle: toggle, doneCount: doneCount, need: need,
-    backlog: backlog, pendingGoal: pendingGoal, preview: preview, approve: approve, undoApproval: undoApproval,
+    keyOf: keyOf, timeOf: timeOf, isEvent: isEvent, missionsFor: missionsFor, syncDay: syncDay, getRec: getRec, toggle: toggle, doneCount: doneCount, need: need, status: status,
+    waiting: waiting, accept: accept, cancel: cancel, sendBack: sendBack, settle: settle,
     pendingEvo: pendingEvo, finishEvo: finishEvo, progress: progress,
-    choosePartner: choosePartner, setPartner: setPartner, missing: missing, eggCost: eggCost, eggReady: eggReady, hatch: hatch, partnerMissing: partnerMissing,
+    choosePartner: choosePartner, setPartner: setPartner, missing: missing, eggCost: eggCost, eggReady: eggReady, hatch: hatch,
     eventsFor: eventsFor, goalReached: goalReached, newGoal: newGoal, testEvo: testEvo, testEgg: testEgg
   };
 }());

@@ -1,7 +1,8 @@
 /* 저장 담당. 화면과 규칙은 이 파일의 load/save만 부른다. ES5.
    기록은 늘 이 기기에 먼저 저장하고, 연결했으면 Sync가 구글 시트와 맞춘다. */
 var Store = (function () {
-  var PREFIX = 'monster-home:';
+  /* 부모 앱은 따로 저장한다. 아이패드에서 부모 앱 주소를 열어도 연결되어 있지 않다 */
+  var PREFIX = document.body.getAttribute('data-role') === 'parent' ? 'monster-home-parent:' : 'monster-home:';
   function read(name) {
     try { var t = window.localStorage.getItem(PREFIX + name); return t ? JSON.parse(t) : null; } catch (e) { return null; }
   }

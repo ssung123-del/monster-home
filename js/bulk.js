@@ -59,6 +59,14 @@ var Bulk = (function () {
     for (i = 0; i <= 8; i++) { k = make(y + i, +m[1], +m[2]); if (k && k >= today) { return k; } }
     return null;
   }
+  /* 그날까지: "1/2까지", "금요일까지". 요일은 오늘부터 처음 오는 그 요일 */
+  function until(s, today) {
+    var m = /^(.*[^\s])\s*까지$/.exec(s.trim()), d, i, k;
+    if (!m) { return null; }
+    d = days(m[1]);
+    if (d && d.length === 1) { for (i = 0; i < 7; i++) { k = R.addDays(today, i); if (R.weekday(k) === d[0]) { return k; } } }
+    return date(m[1], today);
+  }
   function time(s) {
     var t = squash(s).toLowerCase(), pm = null, m, h, n;
     if (/^오전|am$/.test(t)) { pm = false; } if (/^오후|pm$/.test(t)) { pm = true; }
@@ -85,13 +93,14 @@ var Bulk = (function () {
   function popDays(f, min) { var a = []; while (f.length > min && days(f[f.length - 1])) { a.unshift(f.pop()); } return a.join(''); }
 
   function mission(f, tab, o) {
-    var w = who(f[0], WHO_M, o.names), sl, title, rt, dy, notes = [], tail;
+    var w = who(f[0], WHO_M, o.names), sl, title, rt, dy, notes = [], tail, item;
     if (!w) { return { error: '대상 \"' + f[0] + '\", 처음 보는 말이에요. 첫째, 둘째, 둘 다 중에서 써 주세요.' }; }
-    if (f.length < 3) { return { error: '칸이 모자라요. 대상, 시간대, 미션 이름, 루틴, 요일 순서예요.' }; }
+    if (f.length < 3) { return { error: '칸이 모자라요. 대상, 시간대, 미션 이름, 루틴, 요일 또는 날짜 순서예요.' }; }
     sl = slot(f[1]); if (!sl) { return { error: '시간대 \"' + f[1] + '\", 처음 보는 말이에요. 아침, 낮, 저녁 중에서 써 주세요.' }; }
     if (tab) { while (f.length > 5 && !f[f.length - 1]) { f.pop(); } }
     if (!tab && f.length > 5) {
-      dy = popDays(f, 4); if (!dy) { return { error: '요일 \"' + f[f.length - 1] + '\", 처음 보는 말이에요. 미션 이름에 쉼표가 있으면 엑셀에서 붙여 넣어 주세요.' }; }
+      dy = popDays(f, 4) || f.pop();
+      if (!days(dy) && !date(dy, o.today) && !until(dy, o.today)) { return { error: '요일 \"' + dy + '\", 처음 보는 말이에요. 미션 이름에 쉼표가 있으면 엑셀에서 붙여 넣어 주세요.' }; }
       rt = f.pop(); title = f.slice(2).join(', ');
     } else if (f.length > 5) { return { error: '칸이 너무 많아요. 다섯 칸만 써 주세요.' }; }
     else { title = f[2]; rt = f[3] || ''; dy = f[4] || ''; }
@@ -99,9 +108,13 @@ var Bulk = (function () {
     if (title.length > 40) { return { error: '미션 이름이 너무 길어요. 40자까지 쓸 수 있어요.' }; }
     if (rt) { tail = routine(rt); if (tail === null) { return { error: '루틴 \"' + rt + '\", 처음 보는 말이에요. 운동, 잠자리, 정리, 공부, 양치, 독서, 없음 중에서 써 주세요.' }; } rt = tail; }
     else { rt = guess(title); notes.push(rt ? '미션 이름을 보고 루틴을 추정했어요: ' + R.ROUTINES[rt] : '루틴 없음으로 넣어요'); }
-    if (dy) { tail = days(dy); if (!tail) { return { error: '요일 \"' + dy + '\", 처음 보는 말이에요. 매일, 평일, 주말, 월수금처럼 써 주세요.' }; } dy = tail; }
-    else { dy = [0, 1, 2, 3, 4, 5, 6]; notes.push('요일이 비어 매일로 넣어요'); }
-    return { item: { who: w, slot: sl, title: title, routine: rt, days: dy }, notes: notes };
+    item = { who: w, slot: sl, title: title, routine: rt };
+    if (!dy) { item.days = [0, 1, 2, 3, 4, 5, 6]; notes.push('요일이 비어 매일로 넣어요'); }
+    else if ((tail = days(dy))) { item.days = tail; }
+    else if ((tail = until(dy, o.today))) { item.from = o.today; item.due = tail; if (tail < o.today) { notes.push('이미 지난 날짜예요'); } }
+    else if ((tail = date(dy, o.today))) { item.date = tail; if (tail < o.today) { notes.push('이미 지난 날짜예요'); } }
+    else { return { error: '요일 \"' + dy + '\", 처음 보는 말이에요. 매일, 평일, 월수금, 1/5, 1/5까지처럼 써 주세요.' }; }
+    return { item: item, notes: notes };
   }
   function event(f, tab, o) {
     var w = who(f[0], WHO_E, o.names), t, title, when, d, item, notes = [];
@@ -123,7 +136,10 @@ var Bulk = (function () {
   }
 
   function overlap(a, b) { return a.some(function (x) { return b.indexOf(x) >= 0; }); }
-  function clash(a, b) { return a.slot === b.slot && a.title === b.title && (a.who === b.who || a.who === 'both' || b.who === 'both') && overlap(a.days, b.days); }
+  function clash(a, b) {
+    return a.slot === b.slot && a.title === b.title && (a.who === b.who || a.who === 'both' || b.who === 'both') &&
+      (a.days && b.days ? overlap(a.days, b.days) : a.date ? a.date === b.date : !!a.due && a.due === b.due);
+  }
   function sameEvent(a, b) { return a.who === b.who && a.time === b.time && a.title === b.title && (a.date ? a.date === b.date : !b.date && overlap(a.days, b.days)); }
 
   function parse(text, o, fn, same) {
@@ -143,13 +159,13 @@ var Bulk = (function () {
     return out;
   }
   function join(f) { return f.join(f.join('').indexOf(',') >= 0 || f.join('').indexOf('"') >= 0 ? '\t' : ', '); }
-  function whenText(e) { return e.date ? e.date : dayText(e.days); }
+  function whenText(e) { return e.date ? e.date : e.due ? e.due + '까지' : dayText(e.days); }
 
   return {
     days: days, dayText: dayText, date: date, time: time, guess: guess, clash: clash, sameEvent: sameEvent, whenText: whenText,
     parseMissions: function (t, o) { return parse(t, o, mission, clash); },
     parseEvents: function (t, o) { return parse(t, o, event, sameEvent); },
-    formatMissions: function (l) { return l.map(function (m) { return join([WHO_M[m.who], m.slot, m.title, R.ROUTINES[m.routine] || '없음', dayText(m.days)]); }).join('\n'); },
+    formatMissions: function (l) { return l.map(function (m) { return join([WHO_M[m.who], m.slot, m.title, R.ROUTINES[m.routine] || '없음', whenText(m)]); }).join('\n'); },
     formatEvents: function (l) { return l.map(function (e) { return join([WHO_E[e.who], e.time || '종일', e.title, whenText(e)]); }).join('\n'); }
   };
 }());

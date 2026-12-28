@@ -1,6 +1,7 @@
-/* 화면. 계산은 Rules, 입력 해석은 Bulk, 저장은 Store가 맡는다. ES5. */
+/* 화면. 계산은 Rules, 입력 해석은 Bulk, 저장은 Store가 맡는다. ES5.
+   index.html은 아이들이 쓰는 아이패드, parent.html(body data-role="parent")은 부모 휴대폰이다. */
 (function () {
-  var R = Rules, IDLE_MS = 3 * 60 * 1000;
+  var R = Rules, PARENT = document.body.getAttribute('data-role') === 'parent', HOME = PARENT ? 'admin' : 'home', IDLE_MS = 3 * 60 * 1000;
   var WEEK = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
   var SAY = {
     bean: ['영차! 힘이 솟는다!', '쿵쿵! 멋지다!', '나도 같이 뛸래!', '으라차차!'],
@@ -11,10 +12,10 @@
     moth: ['다음 이야기가 궁금해!', '팔랑! 한 장 넘어갔다.', '오늘 이야기도 멋져.', '책갈피 꽂아 둘게.']
   };
   var EXAMPLE = {
-    missions: '둘 다, 아침, 아침 먹고 양치하기, 양치, 매일\n둘 다, 낮, 책 20분 읽기, 독서, 매일\n첫째, 낮, 숙제하기, 공부, 평일\n둘째, 낮, 줄넘기 50번, 운동, 월수금\n둘 다, 저녁, 내 방 정리, 정리, 화목토일\n둘 다, 저녁, 9시 반에 잠자리 눕기, 잠자리, 매일',
+    missions: '둘 다, 아침, 아침 먹고 양치하기, 양치, 매일\n둘 다, 낮, 책 20분 읽기, 독서, 매일\n첫째, 낮, 숙제하기, 공부, 평일\n둘째, 낮, 줄넘기 50번, 운동, 월수금\n둘 다, 저녁, 내 방 정리, 정리, 화목토일\n첫째, 낮, 독후감 쓰기, 독서, 금요일까지',
     events: '아빠, 19:00, 회의, 1/5\n첫째, 16:00, 축구, 월수\n온 가족, 종일, 할머니 댁, 1/10'
   };
-  var state, drafts, today, ui = { view: 'home' }, last = Date.now(), timers = [], shownMinute = '', saveFailed = false, toastTimer = null, sync = null, syncTimer = null, lastSync = 0, SYNC_MS = 30000;
+  var state, drafts, today, ui = { view: HOME }, last = Date.now(), timers = [], shownMinute = '', saveFailed = false, toastTimer = null, sync = null, syncTimer = null, lastSync = 0, SYNC_MS = 30000;
   var app = document.getElementById('app'), modalBox = document.getElementById('modal'), toastBox = document.getElementById('toast');
 
   /* ---------------- 도우미 ---------------- */
@@ -124,8 +125,7 @@
     done = R.doneCount(rec); total = rec.list.length;
     for (i = 0; i < total; i++) { pips += '<i' + (i < done ? ' class="on"' : '') + '></i>'; if (!next && !rec.checks[R.keyOf(rec.list[i])]) { next = rec.list[i]; } }
     if (!total) { line = '오늘은 미션이 없어요'; }
-    else if (rec.approved) { line = '오늘 확인까지 끝났어요'; }
-    else if (!next) { line = '다 했어요! 확인을 기다려요'; }
+    else if (!next) { line = rec.approved ? '모두 확인받았어요!' : '다 했어요! 확인을 기다려요'; }
     else { line = '<em>다음</em> ' + esc(next.title); }
     if (k.naming) { alertText = '이름을 지어 주세요'; }
     else if (Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { alertText = '두근두근, 변하려고 해요'; }
@@ -134,32 +134,31 @@
       '<span class="card"><b>' + esc(nick(k.partner, m)) + '</b>' + (total ? '<span class="pips" aria-hidden="true">' + pips + '</span><span class="count">' + total + '개 중 ' + done + '개</span>' : '') + '<span class="next">' + line + '</span>' + (alertText ? '<span class="alert">' + alertText + '</span>' : '') + '</span></span></button>';
   }
   VIEWS.home = function () {
-    var g = state.settings.goal, wait = R.pendingGoal(state, today), got = Math.max(0, state.goalDone), all = R.eventsFor(state, 'all', today, false), reached = R.goalReached(state);
+    var g = state.settings.goal, wait = R.waiting(state).length, got = Math.max(0, state.goalDone), all = R.eventsFor(state, 'all', today, false), reached = R.goalReached(state);
     shownMinute = clockText(new Date());
-    return '<header class="sky"><div class="now"><b>' + shownMinute + '</b><span>' + dateText(today) + '</span></div>' +
+    return (sync.on() ? '' : '<div class="strip"><p>아직 부모 앱과 연결되지 않았어요. 연결해야 엄마 아빠가 확인해 줄 수 있어요.</p>' + btn('parent', '연결하기') + '</div>') + '<header class="sky"><div class="now"><b>' + shownMinute + '</b><span>' + dateText(today) + '</span></div>' +
       '<section class="goal' + (reached ? ' reached' : '') + '"><h2>' + (reached ? '우리가 해냈어요! ' : '가족 목표: ') + esc(g.title) + '</h2>' + bar(got / g.target, wait / g.target, g.target + '개 중 ' + got + '개') + '<p><b>' + got + ' / ' + g.target + '</b>' + (wait ? '<span class="key"></span>확인 기다리는 중 ' + wait : '') + '</p></section>' +
-      btn('parent', pix(PIXELS.lock, 2) + '<span>부모</span>', { cls: 'icon' }) + '</header>' + roof() +
-      '<main class="house"><div class="rooms">' + kidCard('k1') + kidCard('k2') + '</div><section class="living"><h2 class="sr">오늘 일정</h2>' +
+      btn('parent', pix(PIXELS.lock, 2) + '<span>부모</span>', { cls: 'icon' }) + '</header>' + roof() + '<main class="house"><div class="rooms">' + kidCard('k1') + kidCard('k2') + '</div><section class="living"><h2 class="sr">오늘 일정</h2>' +
       (all.length ? '<div class="note wide"><h3>온 가족</h3>' + eventList(all) + '</div>' : '') + '<div class="notes">' +
       ['dad', 'mom', 'k1', 'k2'].map(function (w) { var l = R.eventsFor(state, w, today, false); return '<div class="note"><h3>' + esc(nameOf(w)) + '</h3>' + (l.length ? eventList(l) : '<p class="none">오늘은 일정이 없어요</p>') + '</div>'; }).join('') +
       '</div></section></main><div class="ground"></div>' + (Store.loadTest() ? '<p class="hint">시험 중이에요. 부모 화면의 시험 도구에서 되돌릴 수 있어요.</p>' : '') +
       (window.navigator.standalone === false && !drafts.hint ? '<div class="hint"><p>공유 버튼에서 "홈 화면에 추가"를 누르고, 홈 화면의 아이콘으로 열어 시작하세요. 여기에 쌓은 기록은 홈 화면 앱으로 옮겨지지 않아요.</p>' + btn('hint', '알겠어요') + '</div>' : '');
   };
-  ACT.home = function () { go('home'); };
+  ACT.home = function () { go(HOME); };
   ACT.kid = function (a) { openKid(a); };
   ACT.parent = function () { go('pin', { next: 'parent' }); };
   ACT.hint = function () { saveDraft('hint', '1'); render(); };
 
   /* ---------------- 2. 첫 몬스터 고르기 ---------------- */
   VIEWS.choose = function () {
-    return top(esc(nameOf(ui.kid)) + '의 첫 짝꿍') + '<p class="lead">어떤 루틴을 함께 키워 볼까요? 마음에 드는 몬스터를 골라 주세요.</p><div class="six">' + R.IDS.map(function (id) {
+    return top(esc(nameOf(ui.kid)) + '의 첫 짝꿍') + '<p class="lead">마음에 드는 몬스터를 골라 주세요. 미션을 하고 확인받을 때마다 함께 자라요.</p><div class="six">' + R.IDS.map(function (id) {
       var s = species(id);
       return '<button type="button" class="pick" data-act="pick" data-a="' + id + '"><span class="wall w-' + id + '"><span class="sign">' + s.routine + '</span><span class="stand">' + foot(16, 6, sprite(id, 1, 6)) + '</span></span><span class="cap"><b>' + s.stages[0].name + '</b><span>' + s.stages[0].desc + '</span></span></button>';
     }).join('') + '</div>';
   };
   ACT.pick = function (id) {
     var s = species(id);
-    openModal({ title: s.stages[0].name + ', 나의 첫 짝꿍!', art: '<div class="art">' + sprite(id, 1, 6) + '</div>', body: s.routine + ' 미션을 할 때마다 자라요. 이 친구와 시작할까요?', no: '더 볼래요', yes: '좋아요', act: function () {
+    openModal({ title: s.stages[0].name + ', 나의 첫 짝꿍!', art: '<div class="art">' + sprite(id, 1, 6) + '</div>', body: s.stages[0].desc + '<br>이 친구와 시작할까요?', no: '더 볼래요', yes: '좋아요', act: function () {
       R.choosePartner(state, ui.kid, id, '', today); state.kids[ui.kid].naming = id; save(); openKid(ui.kid);
     } });
   };
@@ -183,32 +182,36 @@
     for (i = 0; i < cost; i++) { out += '<i>' + pix(PIXELS.shard, 2, i < have ? {} : { shadow: Mood.on() ? '#59659f' : '#d9c9a3' }) + '</i>'; }
     return '<section class="shards"><p><b>알 조각</b> ' + have + ' / ' + cost + (k.shards < 0 ? '<br><small>다음 조각 ' + (-k.shards) + '개는 먼저 깨어난 알에 채워요</small>' : '') + '</p><div class="pieces" aria-hidden="true">' + out + '</div></section>';
   }
+  function when(x) { return x.due ? (x.due < today ? '기한 지남' : x.due === today ? '오늘까지' : dateText(x.due) + '까지') : ''; }
   VIEWS.kid = function () {
-    var kid = ui.kid, k = state.kids[kid], m = k.monsters[k.partner], rec = R.getRec(state, kid, today), pr = R.progress(m), ev = R.eventsFor(state, kid, today, true), done = R.doneCount(rec), total = rec.list.length, slots = '', s, msg;
-    R.SLOTS.forEach(function (sl) {
-      var l = rec.list.filter(function (x) { return x.slot === sl; });
+    var kid = ui.kid, k = state.kids[kid], m = k.monsters[k.partner], rec = R.getRec(state, kid, today), st = R.status(state, kid, today), pr = R.progress(m), ev = R.eventsFor(state, 'all', today, false), slots = '', s, msg;
+    ['일정'].concat(R.SLOTS).forEach(function (sl) {
+      var l = rec.list.filter(function (x) { return R.isEvent(x) ? sl === '일정' : x.slot === sl; });
       if (!l.length) { return; }
-      slots += '<h3>' + sl + '</h3><ul class="missions">' + l.map(function (x) {
-        var key = R.keyOf(x), on = !!rec.checks[key];
-        return '<li>' + '<button type="button" class="mission' + (on ? ' on' : '') + '" data-act="check" data-a="' + esc(key) + '" aria-pressed="' + on + '"' + (rec.approved ? ' disabled' : '') + '><span class="in"><span class="box">' + (on ? pix(PIXELS.check, 2) : '') + '</span><span class="t">' + esc(x.title) + '</span>' + (x.routine ? '<span class="tag' + (x.routine === k.partner ? ' mine' : '') + '">' + R.ROUTINES[x.routine] + '</span>' : '') + '</span></button></li>';
+      slots += '<h3>' + (sl === '일정' ? '오늘 일정' : sl) + '</h3><ul class="missions">' + l.map(function (x) {
+        var key = R.keyOf(x), on = !!rec.checks[key], ok = rec.ok.hasOwnProperty(key), sub = (R.timeOf(x) ? '<b>' + R.timeOf(x) + '</b> ' : ''), tag = '';
+        if (ok) { tag = '<span class="tag mine">확인!</span>'; } else if (on) { tag = '<span class="tag">기다리는 중</span>'; } else if (rec.redo[key]) { tag = '<span class="tag redo">다시 해 보자</span>'; }
+        else if (x.due) { tag = '<span class="tag">' + when(x) + '</span>'; } else if (x.routine) { tag = '<span class="tag">' + R.ROUTINES[x.routine] + '</span>'; }
+        return '<li><button type="button" class="mission' + (on ? ' on' : '') + (ok ? ' ok' : '') + '" data-act="check" data-a="' + esc(key) + '" aria-pressed="' + on + '"' + (ok ? ' disabled' : '') + '><span class="in"><span class="box">' + (on ? pix(PIXELS.check, 2) : '') + '</span><span class="t">' + sub + esc(x.title) + '</span>' + tag + '</span></button></li>';
       }).join('') + '</ul>';
     });
     s = narrow() ? 6 : m.stage === 3 ? 7 : 8;
-    if (!total) { msg = '오늘은 미션이 없어요. 푹 쉬어요.'; }
-    else if (rec.approved) { msg = '오늘은 확인까지 끝났어요.'; }
-    else if (done === total) { msg = '오늘 미션을 다 했어요! 확인을 기다려요.'; }
-    else if (done >= R.need(total)) { msg = '오늘은 성공! 확인을 기다려요.'; }
-    else { msg = (R.need(total) - done) + '개만 더 하면 오늘은 성공이에요.'; }
+    if (!st.total) { msg = '오늘은 미션이 없어요. 푹 쉬어요.'; }
+    else if (st.ok === st.total) { msg = '모두 확인받았어요. 정말 멋져요!'; }
+    else if (st.done === st.total) { msg = '오늘 미션을 다 했어요! 확인을 기다려요.'; }
+    else if (st.need && st.done >= st.need) { msg = '오늘은 성공! 남은 것도 할 수 있으면 해 봐요.'; }
+    else if (st.need) { msg = (st.need - st.done) + '개만 더 하면 오늘은 성공이에요.'; }
+    else { msg = '기한이 넉넉한 미션이에요. 할 수 있을 때 해 봐요.'; }
     return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '"><p class="bubble" role="status">' + esc(ui.say || '오늘도 만나서 반가워!') + '</p><div class="stand" id="mon">' + foot(cells(k.partner, m.stage), s, monster(k.partner, m, s)) + '</div></div>' +
       '<div class="panel"><h2>' + esc(nick(k.partner, m)) + (m.name ? ' <small>' + species(k.partner).stages[m.stage - 1].name + '</small>' : '') + '</h2>' +
-      (pr.next === null ? '<p>황금 테두리까지 다 자랐어요. ' + R.ROUTINES[k.partner] + ' ' + m.count + '번!</p>' : bar(pr.ratio, 0, R.ROUTINES[k.partner] + ' ' + m.count + '번') + '<p>' + R.ROUTINES[k.partner] + ' <b>' + pr.left + '번</b> 더 하면 ' + (pr.next === 60 ? '황금 테두리가 생겨요' : '진화해요') + '</p>') + '</div>' +
-      '<div class="panel"><h2>오늘 일정</h2>' + (ev.length ? eventList(ev, true) : '<p>오늘은 일정이 없어요</p>') + '</div></section>' +
-      '<section class="right-col">' + shardBox(kid) + '<div class="panel list"><h2>오늘 미션' + (total ? ' <small>' + total + '개 중 ' + done + '개</small>' : '') + '</h2><p class="msg">' + msg + '</p>' + slots + '</div></section></main>';
+      (pr.next === null ? '<p>황금 테두리까지 다 자랐어요. 확인 ' + m.count + '번!</p>' : bar(pr.ratio, 0, '확인 ' + m.count + '번') + '<p>확인 <b>' + pr.left + '번</b> 더 받으면 ' + (m.stage === 3 ? '황금 테두리가 생겨요' : '진화해요') + '</p>') + '</div>' +
+      (ev.length ? '<div class="panel"><h2>온 가족 일정</h2>' + eventList(ev) + '</div>' : '') + '</section>' +
+      '<section class="right-col">' + shardBox(kid) + '<div class="panel list"><h2>오늘 미션' + (st.total ? ' <small>' + st.total + '개 중 ' + st.done + '개</small>' : '') + '</h2><p class="msg">' + msg + '</p>' + slots + '</div></section></main>';
   };
   ACT.check = function (key) {
     var kid = ui.kid, k = state.kids[kid], rec = R.getRec(state, kid, today), lines, mon, on;
     if (!R.toggle(state, kid, today, key)) { return; }
-    saveDraft('chk:' + today + '|' + kid, null); save();
+    save();
     on = rec.checks[key]; lines = SAY[k.partner];
     if (!on) { ui.say = '괜찮아, 할 때 다시 눌러 줘.'; }
     else if (R.doneCount(rec) === rec.list.length) { ui.say = '우아, 오늘 미션을 다 했어!'; }
@@ -231,7 +234,7 @@
       R.finishEvo(m); save();
       box.innerHTML = monster(id, m, s); if (!still()) { box.classList.add('hop'); }
       el('evo-t').textContent = to === 'gold' ? '황금 테두리가 생겼어요!' : withRo(species(id).stages[stage - 1].name) + ' 진화했어요!';
-      el('evo-p').textContent = to === 'gold' ? old + ', 60번이나 함께했어요.' : species(id).stages[stage - 1].desc;
+      el('evo-p').textContent = to === 'gold' ? old + ', 확인을 ' + m.count + '번이나 받았어요.' : species(id).stages[stage - 1].desc;
       el('evo-b').innerHTML = btn('evo-ok', '정말 멋져!', { cls: 'main' }); el('evo-b').firstChild.focus();
     }
     /* 한 번 바뀌는 데 0.4초: 1초에 3번을 넘지 않는다 */
@@ -260,7 +263,7 @@
       return '<section class="entry"><div class="wall w-' + id + '"><span class="sign">' + s.routine + '</span><div class="trio">' + [1, 2, 3].map(function (n) {
         var seen = m && n <= m.stage;
         return '<span>' + sprite(id, n, 3, seen ? { label: s.stages[n - 1].name, gold: m.gold && n === 3 ? '#ffc21a' : null } : { shadow: '#3a4675', label: '아직 못 본 모습' }) + '</span>';
-      }).join('') + '</div></div><div class="cap"><b>' + (m ? esc(nick(id, m)) : '아직 못 만났어요') + '</b><span>' + (m ? (m.name ? s.stages[m.stage - 1].name + ', ' : '') + s.routine + ' ' + m.count + '번' : '알에서 나올 수 있어요') + '</span>' +
+      }).join('') + '</div></div><div class="cap"><b>' + (m ? esc(nick(id, m)) : '아직 못 만났어요') + '</b><span>' + (m ? (m.name ? s.stages[m.stage - 1].name + ', ' : '') + '확인 ' + m.count + '번' : '알에서 나올 수 있어요') + '</span>' +
         (m ? (k.partner === id ? '<span class="now-p">지금 짝꿍</span>' : btn('partner', '짝꿍으로', { a: id })) : '') + '</div></section>';
     }).join('') + '</div>';
   };
@@ -270,83 +273,77 @@
   /* ---------------- 비밀번호 ---------------- */
   VIEWS.pin = function () {
     var i, dots = '', keys = '', t = ui.typed || '';
-    if (ui.quiz) {
-      return top('비밀번호를 잊었어요') + '<div class="pin"><p>어른이 풀어 주세요. 맞히면 비밀번호가 0000으로 돌아가요.</p><label for="qz">' + ui.quiz[0] + ' 곱하기 ' + ui.quiz[1] + '은?</label><input id="qz" type="tel" maxlength="5" autocomplete="off"><p class="err" role="alert">' + (ui.err || '') + '</p>' + btn('quiz-ok', '확인', { cls: 'main' }) + '</div>';
-    }
     for (i = 0; i < 4; i++) { dots += '<i' + (i < t.length ? ' class="on"' : '') + '></i>'; }
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'x'].forEach(function (d) { keys += d === '' ? '<span></span>' : btn('key', d === 'x' ? '지움' : d, { a: d }); });
-    return top(ui.next === 'partner' ? '짝꿍 바꾸기' : '부모 화면') + '<div class="pin"><p>부모 비밀번호 네 자리를 눌러 주세요.</p><div class="dots" role="img" aria-label="' + t.length + '자리 입력">' + dots + '</div><p class="err" role="alert">' + (ui.err || '') + '</p><div class="keys">' + keys + '</div>' + btn('forgot', '비밀번호를 잊었어요', { cls: 'plain' }) + '</div>';
+    return top(ui.next === 'partner' ? '짝꿍 바꾸기' : '부모 화면') + '<div class="pin"><p>부모 비밀번호 네 자리를 눌러 주세요.</p><div class="dots" role="img" aria-label="' + t.length + '자리 입력">' + dots + '</div><p class="err" role="alert">' + (ui.err || '') + '</p><div class="keys">' + keys + '</div>' + '<p>비밀번호는 부모 앱의 설정에서 바꿀 수 있어요.</p>' + '</div>';
   };
   function unlock() {
-    if (ui.next === 'partner') { R.setPartner(state, ui.kid, ui.id, today); save(); openKid(ui.kid, '다시 만나서 반가워!'); } else { go('admin', { tab: 'ok' }); }
+    if (ui.next === 'partner') { R.setPartner(state, ui.kid, ui.id, today); save(); openKid(ui.kid, '다시 만나서 반가워!'); } else { go('admin', { tab: 'set' }); }
   }
   ACT.key = function (d) {
     ui.err = ''; ui.typed = d === 'x' ? (ui.typed || '').slice(0, -1) : ((ui.typed || '') + d).slice(0, 4);
     if (ui.typed.length === 4) { if (ui.typed === state.settings.pin) { unlock(); return; } ui.typed = ''; ui.err = '비밀번호가 달라요. 다시 눌러 주세요.'; }
     render();
   };
-  function quiz() { ui.quiz = [13 + Math.floor(Math.random() * 80), 13 + Math.floor(Math.random() * 80)]; }
-  ACT.forgot = function () { quiz(); ui.err = ''; render(); el('qz').focus(); };
-  ACT['quiz-ok'] = function () {
-    if (+el('qz').value === ui.quiz[0] * ui.quiz[1]) { state.settings.pin = '0000'; save(); toast('비밀번호가 0000이 됐어요. 설정에서 바꿔 주세요.'); unlock(); } else { quiz(); ui.err = '답이 달라요. 새 문제를 풀어 주세요.'; render(); }
-  };
-
   /* ---------------- 7. 부모 화면 ---------------- */
-  var TABS = [['ok', '확인'], ['missions', '미션'], ['events', '일정'], ['set', '설정'], ['test', '시험 도구']];
+  var TABS = PARENT ? [['ok', '확인'], ['missions', '미션'], ['events', '일정'], ['set', '설정']] : [['set', '설정'], ['test', '시험 도구']];
   VIEWS.admin = function () {
-    return top('부모 화면') + (Store.loadTest() ? '<div class="strip"><p>시험 중이에요. 지금 기록은 연습용이에요.</p>' + btn('test-back', '시험 전으로 되돌리기') + '</div>' : '') +
-      '<nav class="tabs">' + TABS.map(function (t) { return btn('tab', t[1], { a: t[0], cls: ui.tab === t[0] ? 'cur' : '', attr: ui.tab === t[0] ? ' aria-current="page"' : '' }); }).join('') + '</nav>' + warnings() + '<main class="admin">' + PANES[ui.tab]() + '</main>';
+    var n = PARENT ? R.waiting(state).length : 0, tab = ui.tab || TABS[0][0];
+    if (PARENT && !sync.on()) { return '<header class="top solo"><h1>우리 집 몬스터 부모 앱</h1></header><main class="admin first">' + syncPanel() + '</main>'; }
+    ui.tab = tab;
+    return (PARENT ? '<header class="top solo"><h1>우리 집 몬스터 부모 앱</h1></header>' : top('아이패드 설정')) + (Store.loadTest() ? '<div class="strip"><p>시험 중이에요. 지금 기록은 연습용이에요.</p>' + btn('test-back', '시험 전으로 되돌리기') + '</div>' : '') +
+      '<nav class="tabs">' + TABS.map(function (t) { return btn('tab', t[1] + (t[0] === 'ok' && n ? ' ' + n : ''), { a: t[0], cls: tab === t[0] ? 'cur' : '', attr: tab === t[0] ? ' aria-current="page"' : '' }); }).join('') + '</nav><main class="admin">' + PANES[tab]() + '</main>';
   };
   ACT.tab = function (t) { go('admin', { tab: t }); };
-  function warnings() {
-    var out = '';
-    R.KIDS.forEach(function (kid) { if (R.partnerMissing(state, kid)) { out += '<p class="warn">' + esc(nameOf(kid)) + '의 짝꿍은 ' + R.ROUTINES[state.kids[kid].partner] + ' 담당인데, ' + R.ROUTINES[state.kids[kid].partner] + ' 미션이 없어요. 미션을 넣어야 짝꿍이 자라요.</p>'; } });
-    return out;
+
+  /* ---- 확인: 하나씩. just는 방금 한 일이라 한 번에 취소할 수 있다 ---- */
+  var PANES = {}, just = null, lastOk = 0;
+  function recOf(j) { return R.getRec(state, j.kid, j.date); }
+  function dayName(d) { return d === today ? '오늘' : d === R.addDays(today, -1) ? '어제' : dateText(d); }
+  function askRow(w) {
+    var can = w.date === today || w.item.due, a = w.kid + '|' + w.date, sub = [dayName(w.date), R.isEvent(w.item) ? ('일정 ' + R.timeOf(w.item)).trim() : w.item.slot];
+    if (w.item.due) { sub.push(when(w.item)); }
+    return '<li class="ask"><p><b>' + esc(w.item.title) + '</b><span>' + sub.join(', ') + '</span></p><div class="pair2">' + btn('back', can ? '다시 해 보자' : '안 했어요', { a: a, b: w.key, attr: ' aria-label="' + esc(w.item.title) + ', ' + (can ? '다시 해 보자' : '안 했어요') + '"' }) + btn('ok', '확인', { a: a, b: w.key, cls: 'main', attr: ' aria-label="' + esc(w.item.title) + ' 확인"' }) + '</div></li>';
   }
-  function checksOf(kid, date) { return draft('chk:' + date + '|' + kid, R.getRec(state, kid, date).checks); }
-  var PANES = {};
   PANES.ok = function () {
-    var a = state.approvals[state.approvals.length - 1], out = '';
-    if (a) { out += '<div class="strip"><p>마지막 승인: ' + esc(nameOf(a.kid)) + ', ' + dateText(a.date) + ', 미션 ' + a.done + '개</p>' + btn('undo-ok', '승인 취소') + '</div>'; }
-    out += '<div class="cols">' + R.KIDS.map(function (kid) {
-      var days = R.backlog(state, kid, today), rec = R.getRec(state, kid, today), html = '';
-      if (rec.approved || rec.list.length) { days.push(today); }
-      days.forEach(function (d) {
-        var r = R.getRec(state, kid, d), c, p, got;
-        if (r.approved) { html += '<div class="panel day"><h3>오늘</h3><p>확인을 마쳤어요. 미션 ' + R.doneCount(r) + '개를 했어요.</p></div>'; return; }
-        c = checksOf(kid, d); p = R.preview(state, kid, d, c); got = ['공동 목표 ' + p.done + '개'];
-        if (p.shards) { got.push('알 조각 1개'); } if (p.partner) { got.push(species(p.partner).stages[state.kids[kid].monsters[p.partner].stage - 1].name + ' ' + R.ROUTINES[p.partner] + ' 1번'); }
-        html += '<div class="panel day"><h3>' + (d === today ? '오늘' : '밀린 확인') + ' <small>' + dateText(d) + '</small></h3><ul class="missions small">' + r.list.map(function (x) {
-          var key = R.keyOf(x), on = !!c[key];
-          return '<li><button type="button" class="mission' + (on ? ' on' : '') + '" data-act="fix" data-a="' + kid + '|' + d + '" data-b="' + esc(key) + '" aria-pressed="' + on + '"><span class="in"><span class="box">' + (on ? pix(PIXELS.check, 2) : '') + '</span><span class="t">' + esc(x.title) + '</span></span></button></li>';
-        }).join('') + '</ul><p>' + p.total + '개 중 ' + p.done + '개. ' + (p.success ? '성공한 날이에요.' : p.need + '개부터 성공이에요.') + '</p><p>승인하면: ' + got.join(', ') + '</p>' + btn('approve', '승인하기', { a: kid, b: d, cls: 'main', off: d === today && !p.done }) + '</div>';
-      });
-      return '<section><h2>' + esc(nameOf(kid)) + '</h2>' + (html || '<p class="empty">확인할 미션이 없어요. 미션 탭에서 오늘 할 일을 넣어 주세요.</p>') + '</section>';
+    var all = R.waiting(state), out = '<p id="sync-line" class="line" role="status">' + syncLine() + '</p>';
+    if (just && (just.ok ? !recOf(just) || !recOf(just).ok.hasOwnProperty(just.key) : !recOf(just) || recOf(just).checks[just.key])) { just = null; }
+    if (just) { out += '<div class="strip"><p>' + (just.ok ? '방금 확인: ' : '방금 돌려보냄: ') + esc(nameOf(just.kid)) + ', ' + esc(just.title) + '</p>' + btn('undo', '취소') + '</div>'; }
+    return out + '<div class="cols">' + R.KIDS.map(function (kid) {
+      var mine = all.filter(function (w) { return w.kid === kid; }), rec = R.getRec(state, kid, today), st = R.status(state, kid, today), oks = rec.list.filter(function (x) { return rec.ok.hasOwnProperty(R.keyOf(x)); }), left = rec.list.filter(function (x) { return !rec.checks[R.keyOf(x)]; });
+      return '<section class="panel"><h2>' + esc(nameOf(kid)) + ' <small>' + (st.total ? '오늘 ' + st.total + '개 중 ' + st.done + '개 했어요' : '오늘은 미션이 없어요') + '</small></h2>' +
+        (mine.length ? '<ul class="asks">' + mine.map(askRow).join('') + '</ul>' : '<p class="empty">기다리는 일이 없어요.</p>') +
+        (left.length ? '<h3>아직 안 한 일</h3><ul class="plain-list">' + left.map(function (x) { return '<li>' + esc(x.title) + (rec.redo[R.keyOf(x)] ? ' <em>다시 하는 중</em>' : '') + '</li>'; }).join('') + '</ul>' : '') +
+        (oks.length ? '<h3>오늘 확인한 일</h3><ul class="items">' + oks.map(function (x) { return '<li><span class="what">' + esc(x.title) + '</span>' + btn('cancel', '취소', { a: kid + '|' + today, b: R.keyOf(x), attr: ' aria-label="' + esc(x.title) + ' 확인 취소"' }) + '</li>'; }).join('') + '</ul>' : '') + '</section>';
     }).join('') + '</div>';
-    return out;
   };
-  ACT.fix = function (a, key) {
-    var p = a.split('|'), c = copyOf(checksOf(p[0], p[1]));
-    if (c[key]) { delete c[key]; } else { c[key] = true; }
-    saveDraft('chk:' + p[1] + '|' + p[0], c); render();
+  /* 누르면 줄이 당겨 올라오므로, 두 번 누름이 다음 일까지 확인하지 않게 잠깐 쉰다 */
+  function quick() { var t = Date.now(), q = t - lastOk < 450; if (!q) { lastOk = t; } return q; }
+  function titleOf(p, key) { var i, l = R.getRec(state, p[0], p[1]).list; for (i = 0; i < l.length; i++) { if (R.keyOf(l[i]) === key) { return l[i].title; } } return ''; }
+  ACT.ok = function (a, key) {
+    var p = a.split('|'), r;
+    if (quick()) { return; }
+    r = R.accept(state, p[0], p[1], key); if (!r) { render(); return; }
+    just = { ok: true, kid: p[0], date: p[1], key: key, title: titleOf(p, key) }; save(); render();
+    if (r.shard) { toast(nameOf(p[0]) + ', 성공한 날이에요. 알 조각 1개를 받았어요.'); }
   };
-  ACT.approve = function (kid, d) {
-    var r = R.approve(state, kid, d, copyOf(checksOf(kid, d)));
-    if (!r) { return; }
-    saveDraft('chk:' + d + '|' + kid, null); save(); render();
-    toast(nameOf(kid) + ' 확인 완료.' + (r.shards ? ' 알 조각 1개를 받았어요.' : ''));
+  ACT.back = function (a, key) {
+    var p = a.split('|');
+    if (quick()) { return; }
+    if (!R.sendBack(state, p[0], p[1], key, today)) { render(); return; }
+    just = { ok: false, kid: p[0], date: p[1], key: key, title: titleOf(p, key) }; save(); render();
   };
-  ACT['undo-ok'] = function () {
-    var a = state.approvals[state.approvals.length - 1];
-    openModal({ title: '마지막 승인을 취소할까요?', body: esc(nameOf(a.kid)) + '의 ' + dateText(a.date) + ' 승인이에요. 조각, 횟수, 공동 목표가 승인 전으로 돌아가요. 이미 본 진화와 깨어난 몬스터는 그대로 있어요.', yes: '승인 취소', act: function () {
-      R.undoApproval(state); if (a.date === today) { R.syncDay(state, today); } save(); render(); toast('승인을 취소했어요.');
-    } });
+  ACT.cancel = function (a, key) { var p = a.split('|'); if (R.cancel(state, p[0], p[1], key)) { just = null; save(); render(); toast('확인을 취소했어요. 다시 기다리는 일이 됐어요.'); } };
+  ACT.undo = function () {
+    if (!just) { return; }
+    if (just.ok) { R.cancel(state, just.kid, just.date, just.key); } else { R.toggle(state, just.kid, just.date, just.key); R.syncDay(state, today); }
+    just = null; save(); render();
   };
 
   /* 미션과 일정은 같은 틀을 쓴다 */
   var KIND = {
-    missions: { word: '미션', cols: '대상, 시간대, 미션 이름, 루틴, 요일', help: '대상은 첫째, 둘째, 둘 다. 시간대는 아침, 낮, 저녁. 루틴은 운동, 잠자리, 정리, 공부, 양치, 독서, 없음. 요일은 매일, 평일, 주말, 월수금처럼 써요.', parse: Bulk.parseMissions, format: Bulk.formatMissions, same: Bulk.clash,
-      text: function (m) { return '<b>' + esc(m.title) + '</b><span>' + esc(nameOf(m.who)) + ', ' + m.slot + ', ' + (R.ROUTINES[m.routine] || '루틴 없음') + ', ' + Bulk.dayText(m.days) + '</span>'; } },
+    missions: { word: '미션', cols: '대상, 시간대, 미션 이름, 루틴, 요일 또는 날짜', help: '대상은 첫째, 둘째, 둘 다. 시간대는 아침, 낮, 저녁. 루틴은 운동, 잠자리, 정리, 공부, 양치, 독서, 없음. 요일은 매일, 평일, 월수금처럼. 하루만이면 1/5, 그날까지면 1/5까지나 금요일까지로 써요.', parse: Bulk.parseMissions, format: Bulk.formatMissions, same: Bulk.clash,
+      text: function (m) { return '<b>' + esc(m.title) + '</b><span>' + esc(nameOf(m.who)) + ', ' + m.slot + ', ' + (R.ROUTINES[m.routine] || '루틴 없음') + ', ' + (m.days ? Bulk.dayText(m.days) : dateText(m.date || m.due) + (m.due ? '까지' : '')) + ((m.date || m.due || today) < today ? ' (지남)' : '') + '</span>'; } },
     events: { word: '일정', cols: '대상, 시각, 내용, 날짜 또는 요일', help: '대상은 아빠, 엄마, 첫째, 둘째, 둘 다, 온 가족. 시각은 19:00처럼, 하루 종일이면 종일. 날짜는 1/5, 매주 반복이면 월수처럼 써요.', parse: Bulk.parseEvents, format: Bulk.formatEvents, same: Bulk.sameEvent,
       text: function (e) { return '<b>' + esc(e.title) + '</b><span>' + esc(nameOf(e.who)) + ', ' + (e.time || '종일') + ', ' + (e.date ? e.date.slice(0, 4) + '년 ' + dateText(e.date) : '매주 ' + Bulk.dayText(e.days)) + (e.date && e.date < today ? ' (지남)' : '') + '</span>'; } }
   };
@@ -409,7 +406,7 @@
   }
   function syncPanel() {
     if (!sync.on()) {
-      return '<div class="panel"><h2>기기 함께 쓰기</h2><p>구글 시트에 연결하면 아이패드와 휴대폰이 같은 기록을 써요.</p><label for="code">시트의 연결 주소를 붙여 넣어 주세요</label><input id="code" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="' + esc(ui.code || '') + '"><p class="err" id="code-err" role="alert"></p>' + btn('link', '연결하기', { cls: 'main' }) + '</div>';
+      return '<div class="panel"><h2>' + (PARENT ? '아이패드와 연결하기' : '부모 앱과 연결하기') + '</h2><p>' + (PARENT ? '연결하면 아이들이 한 일이 여기로 와요.' : '연결하면 부모 앱에서 한 일을 확인할 수 있어요.') + '</p><label for="code">시트의 연결 주소를 붙여 넣어 주세요</label><input id="code" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="' + esc(ui.code || '') + '"><p class="err" id="code-err" role="alert"></p>' + btn('link', '연결하기', { cls: 'main' }) + '</div>';
     }
     return '<div class="panel"><h2>기기 함께 쓰기</h2><p id="sync-line" role="status">' + syncLine() + '</p><div class="row">' + btn('sync', '지금 맞추기', { cls: 'main' }) + btn('unlink', '연결 끊기') + '</div></div>';
   }
@@ -424,17 +421,23 @@
         var old = state, before = Sync.canon(state), a = document.activeElement, typing = a && /^(INPUT|TEXTAREA)$/.test(a.tagName);
         state = R.normalize(s); R.syncDay(state, today); Store.save(state);
         if (Sync.canon(state) === before) { return; }
-        /* 부모가 고치던 체크보다 아이가 새로 누른 체크가 먼저다 */
-        Object.keys(drafts).forEach(function (k) { var p = /^chk:([\d-]+)\|(k\d)$/.exec(k), x = p && R.getRec(old, p[2], p[1]), y = p && R.getRec(state, p[2], p[1]); if (p && (!y || !x || y.approved || Sync.canon(x.checks) !== Sync.canon(y.checks))) { saveDraft(k, null); } });
         if (ui.view === 'choose' && state.kids[ui.kid].partner) { go('home'); return; }
+        if (ui.view === 'kid') { cheer(old); return; }
         if (!typing) { render(); }
       },
       changed: function () { var l = el('sync-line'); if (l) { l.textContent = syncLine(); } }
     });
   }
+  /* 아이가 방을 보고 있을 때 확인이 도착했다 */
+  function cheer(old) {
+    var kid = ui.kid, a = R.getRec(old, kid, today), b = R.getRec(state, kid, today), n = Object.keys(b.ok).length - (a ? Object.keys(a.ok).length : 0), k = state.kids[kid], grew = k.partner && k.monsters[k.partner].count > ((old.kids[kid].monsters[k.partner] || {}).count || 0);
+    if (!k.partner || k.naming || Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { openKid(kid); return; }
+    if (n > 0 || grew) { ui.say = '확인받았어! 나 쑥쑥 크고 있어.'; } else if (Object.keys(b.redo).length > (a ? Object.keys(a.redo).length : 0)) { ui.say = '하나만 다시 해 볼까? 같이 하자!'; }
+    render(); if (grew) { el('mon').classList.add('hop'); }
+  }
   function link(conf) {
     function fail(e) { if (el('code-err')) { el('code-err').textContent = SYNC_ERR[e] || SYNC_ERR.bad; } else { toast(SYNC_ERR[e] || SYNC_ERR.bad); } }
-    function join() { sync.connect(conf, function (e) { if (e) { fail(e); return; } ui.code = ''; if (ui.view === 'admin') { render(); } toast('연결했어요. 이제 기록이 저절로 맞춰져요.'); }); }
+    function join() { sync.connect(conf, function (e) { if (e) { fail(e); return; } ui.code = ''; if (ui.view === 'admin' || ui.view === 'home') { render(); } toast('연결했어요. 이제 기록이 저절로 맞춰져요.'); }); }
     var used = state.missions.length || state.events.length || state.kids.k1.partner || state.kids.k2.partner;
     toast('연결을 확인하고 있어요.');
     sync.probe(conf, function (e, some) {
@@ -450,12 +453,14 @@
   ACT.sync = function () { if (el('sync-line')) { el('sync-line').textContent = '맞추는 중이에요.'; } setTimeout(syncNow, 800); };
   ACT.unlink = function () { openModal({ title: '연결을 끊을까요?', body: '이 기기의 기록은 그대로 남고, 앞으로는 다른 기기와 맞추지 않아요.', yes: '연결 끊기', act: function () { sync.disconnect(); render(); toast('연결을 끊었어요.'); } }); };
 
+  function backupPanel() { return '<div class="panel"><h2>백업</h2><p>모든 기록을 글로 복사해요. 메모 앱이나 나에게 보내는 메시지에 붙여 두세요. 이름과 비밀번호도 들어 있으니 공개된 곳에는 올리지 마세요.</p>' + btn('backup', '백업 복사하기', { cls: 'main' }) + '<textarea id="backup" class="off" rows="4" readonly aria-label="백업 글"></textarea></div>'; }
   PANES.set = function () {
     var n = state.settings.names, g = state.settings.goal;
+    if (!PARENT) { return '<div class="cols"><section>' + syncPanel() + '</section><section>' + backupPanel() + '<p>이름, 목표, 비밀번호, 미션과 일정은 부모 앱에서 바꿔요.</p></section></div>'; }
     return '<div class="cols"><section><div class="panel"><h2>이름</h2><div class="pair"><div>' + field('dad', '아빠', n.dad, ' maxlength="10"') + '</div><div>' + field('mom', '엄마', n.mom, ' maxlength="10"') + '</div><div>' + field('k1', '첫째', n.k1, ' maxlength="10"') + '</div><div>' + field('k2', '둘째', n.k2, ' maxlength="10"') + '</div></div>' + btn('save-names', '이름 저장', { cls: 'main' }) + '</div>' +
       '<div class="panel"><h2>공동 목표</h2>' + (R.goalReached(state) ? '<p class="warn">목표를 채웠어요! 약속을 함께 즐긴 뒤 새 목표를 시작하세요. 넘친 ' + (state.goalDone - g.target) + '개는 이어져요.</p>' : '<p>지금 ' + Math.max(0, state.goalDone) + ' / ' + g.target + '개</p>') + field('goal', '무엇을 할까요', g.title, ' maxlength="30"') + field('target', '모을 미션 수', g.target, ' maxlength="3" inputmode="numeric"') + '<p class="err" id="goal-err" role="alert"></p>' + (R.goalReached(state) ? btn('new-goal', '새 목표 시작', { cls: 'main' }) : btn('save-goal', '목표 저장', { cls: 'main' })) + '</div>' +
-      '<div class="panel"><h2>비밀번호</h2><label for="p1">새 비밀번호 네 자리</label><input id="p1" type="tel" maxlength="4" autocomplete="off"><label for="p2">한 번 더</label><input id="p2" type="tel" maxlength="4" autocomplete="off"><p class="err" id="pin-err" role="alert"></p>' + btn('save-pin', '비밀번호 바꾸기', { cls: 'main' }) + '</div></section>' +
-      '<section>' + syncPanel() + '<div class="panel"><h2>백업</h2><p>모든 기록을 글로 복사해요. 메모 앱이나 나에게 보내는 메시지에 붙여 두세요. 이름과 비밀번호도 들어 있으니 공개된 곳에는 올리지 마세요.</p>' + btn('backup', '백업 복사하기', { cls: 'main' }) + '<textarea id="backup" class="off" rows="4" readonly aria-label="백업 글"></textarea></div>' +
+      '<div class="panel"><h2>아이패드 비밀번호</h2><p>아이패드의 설정과 짝꿍 바꾸기에 써요.</p><label for="p1">새 비밀번호 네 자리</label><input id="p1" type="tel" maxlength="4" autocomplete="off"><label for="p2">한 번 더</label><input id="p2" type="tel" maxlength="4" autocomplete="off"><p class="err" id="pin-err" role="alert"></p>' + btn('save-pin', '비밀번호 바꾸기', { cls: 'main' }) + '</div></section>' +
+      '<section>' + syncPanel() + backupPanel() +
       '<div class="panel"><h2>복원</h2><label for="restore">백업 글을 붙여 넣어 주세요</label><textarea id="restore" rows="4" data-draft="restore">' + esc(draft('restore', '')) + '</textarea><p class="err" id="re-err" role="alert"></p>' + btn('restore', '복원하기') + '</div>' +
       '<div class="panel"><h2>초기화</h2><p>몬스터, 미션, 일정, 설정을 모두 지워요. 먼저 백업해 두세요.</p>' + btn('reset', '모두 지우기', { cls: 'danger' }) + '</div></section></div>';
   };
@@ -494,21 +499,21 @@
   ACT.restore = function () {
     var r = R.parseBackup(el('restore').value);
     if (r.error) { el('re-err').textContent = r.error; return; }
-    openModal({ title: '이 백업으로 바꿀까요?', body: '지금 기록은 사라지고 백업의 기록이 들어와요. 미션 ' + r.state.missions.length + '개, 일정 ' + r.state.events.length + '개가 들어 있어요.' + shared(), yes: '복원하기', danger: true, act: function () { replaceWhole(r.state); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go('home'); toast('백업을 복원했어요.'); } });
+    openModal({ title: '이 백업으로 바꿀까요?', body: '지금 기록은 사라지고 백업의 기록이 들어와요. 미션 ' + r.state.missions.length + '개, 일정 ' + r.state.events.length + '개가 들어 있어요.' + shared(), yes: '복원하기', danger: true, act: function () { replaceWhole(r.state); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go(HOME); toast('백업을 복원했어요.'); } });
   };
   ACT.reset = function () {
-    openModal({ title: '정말 모두 지울까요?', body: '두 아이의 몬스터와 모든 기록이 사라져요. 백업이 없으면 되돌릴 수 없어요.' + shared(), yes: '모두 지우기', danger: true, act: function () { replaceWhole(R.newState()); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go('home'); toast('처음 상태로 돌아왔어요.'); } });
+    openModal({ title: '정말 모두 지울까요?', body: '두 아이의 몬스터와 모든 기록이 사라져요. 백업이 없으면 되돌릴 수 없어요.' + shared(), yes: '모두 지우기', danger: true, act: function () { replaceWhole(R.newState()); drafts = {}; Store.saveDrafts(drafts); Store.saveTest(null); go(HOME); toast('처음 상태로 돌아왔어요.'); } });
   };
 
   PANES.test = function () {
-    return '<section class="panel"><h2>시험 도구</h2><p>진화와 부화를 미리 시험해 볼 수 있어요. 처음 누를 때 지금 기록을 따로 저장해 두니, 끝나면 위의 "시험 전으로 되돌리기"를 눌러 주세요. 누르면 오늘 승인이 다시 열리고, 미션을 체크해 승인하면 진화하거나 알이 완성돼요.</p></section><div class="cols">' + R.KIDS.map(function (kid) {
+    return '<section class="panel"><h2>시험 도구</h2><p>진화와 부화를 미리 시험해 볼 수 있어요. 처음 누를 때 지금 기록을 따로 저장해 두니, 끝나면 위의 "시험 전으로 되돌리기"를 눌러 주세요. 누른 뒤 아이 방에 들어가면 바로 볼 수 있어요.</p></section><div class="cols">' + R.KIDS.map(function (kid) {
       var k = state.kids[kid], m = k.partner && k.monsters[k.partner];
-      return '<section class="panel"><h2>' + esc(nameOf(kid)) + '</h2>' + (m ? '<p>' + esc(nick(k.partner, m)) + ', ' + R.ROUTINES[k.partner] + ' ' + m.count + '번, 알 조각 ' + k.shards + '개</p><div class="row">' + btn('t-evo', '진화 직전으로', { a: kid, off: m.gold }) + btn('t-egg', '부화 직전으로', { a: kid, off: !R.missing(k).length }) + '</div>' : '<p>먼저 첫 짝꿍을 골라 주세요.</p>') + '</section>';
+      return '<section class="panel"><h2>' + esc(nameOf(kid)) + '</h2>' + (m ? '<p>' + esc(nick(k.partner, m)) + ', ' + '확인 ' + m.count + '번, 알 조각 ' + k.shards + '개</p><div class="row">' + btn('t-evo', '진화 보기', { a: kid, off: m.gold }) + btn('t-egg', '알 완성하기', { a: kid, off: !R.missing(k).length }) + '</div>' : '<p>먼저 첫 짝꿍을 골라 주세요.</p>') + '</section>';
     }).join('') + '</div>';
   };
-  function test(fn, kid, msg) { if (!Store.loadTest()) { if (!Store.saveTest(state)) { toast('지금 기록을 저장하지 못해 시험을 시작하지 않았어요.'); return; } } if (fn(state, kid, today)) { save(); render(); toast(msg); } }
-  ACT['t-evo'] = function (kid) { test(R.testEvo, kid, R.ROUTINES[state.kids[kid].partner] + ' 미션을 체크하고 승인하면 진화해요.'); };
-  ACT['t-egg'] = function (kid) { test(R.testEgg, kid, '오늘을 성공으로 승인하면 알이 완성돼요.'); };
+  function test(fn, kid, msg) { if (!Store.loadTest()) { if (!Store.saveTest(state)) { toast('지금 기록을 저장하지 못해 시험을 시작하지 않았어요.'); return; } } if (fn(state, kid)) { save(); render(); toast(msg); } }
+  ACT['t-evo'] = function (kid) { test(R.testEvo, kid, '홈에서 ' + nameOf(kid) + '의 방에 들어가 보세요.'); };
+  ACT['t-egg'] = function (kid) { test(R.testEgg, kid, '홈에서 ' + nameOf(kid) + '의 방에 들어가 보세요.'); };
   ACT['test-back'] = function () { replaceState(R.normalize(Store.loadTest())); Store.saveTest(null); render(); toast('시험 전 기록으로 돌아왔어요.'); };
 
   ACT['modal-no'] = closeModal;
@@ -520,6 +525,7 @@
     if (t === today) { return false; }
     today = t; old = R.addDays(today, -30);
     state.events = state.events.filter(function (e) { return !e.date || e.date >= old; });
+    state.missions = state.missions.filter(function (m) { return !(m.date || m.due) || (m.date || m.due) >= old; });
     R.syncDay(state, today); save(); return true;
   }
   /* tapping: 누르는 순간에는 시계 때문에 화면을 다시 그리지 않는다. 그리면 누름이 사라진다 */
@@ -527,9 +533,18 @@
     var changed = checkDay();
     Mood.apply();
     if (sync.on() && !document.hidden && Date.now() - lastSync > (sync.waiting() && !sync.status().error ? 3000 : SYNC_MS)) { syncNow(); }
-    if (Date.now() - last > IDLE_MS && ui.view !== 'home') { last = Date.now(); go('home'); return; }
+    if (!document.hidden && Date.now() - lastBuild > 1200000 && Date.now() - last > 60000) { fresh(); }
+    if (!PARENT && Date.now() - last > IDLE_MS && ui.view !== 'home') { last = Date.now(); go('home'); return; }
     if (changed && ['evo', 'egg', 'name', 'pin'].indexOf(ui.view) < 0) { if (ui.modal) { closeModal(); } render(); }
     else if (tapping !== true && !ui.modal && ui.view === 'home' && shownMinute !== clockText(new Date())) { render(); }
+  }
+  /* 늘 켜 두는 아이패드가 옛날 앱에 머물지 않게, 새 판이 올라왔으면 쉬는 동안 새로 연다 */
+  var BUILD = document.querySelector('meta[name="build"]').getAttribute('content'), lastBuild = Date.now();
+  function fresh() {
+    var x = new XMLHttpRequest();
+    lastBuild = Date.now(); x.open('GET', window.location.pathname + '?t=' + lastBuild);
+    x.onload = function () { var m = /name="build" content="([^"]+)"/.exec(x.responseText); if (x.status === 200 && m && m[1] !== BUILD && !ui.modal && ui.view === HOME && Date.now() - last > 60000 && !sync.waiting()) { window.location.reload(); } };
+    x.send();
   }
   function touch() { last = Date.now(); }
 
@@ -561,9 +576,8 @@
       if (e.keyCode === 9) { var b = modalBox.querySelectorAll('button'); e.preventDefault(); (document.activeElement === b[0] ? b[1] : b[0]).focus(); }
       return;
     }
-    if (ui.view === 'pin' && !ui.quiz && /^\d$/.test(e.key)) { ACT.key(e.key); }
+    if (ui.view === 'pin' && /^\d$/.test(e.key)) { ACT.key(e.key); }
     if (e.keyCode === 13 && e.target.id === 'nm' && !e.isComposing) { ACT['name-ok'](); }
-    if (e.keyCode === 13 && e.target.id === 'qz') { ACT['quiz-ok'](); }
   });
   document.addEventListener('touchstart', touch, { passive: true });
   window.addEventListener('scroll', touch, { passive: true });

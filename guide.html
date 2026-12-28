@@ -48,10 +48,10 @@ h2 { font-size: 30px; line-height: 40px; margin: 3px 0 4px; } h3 { font-size: 20
     <p>내 이름이 있는 방을 눌러요. 여섯 친구 중 마음에 드는 친구를 고르고 이름을 지어 줘요. 친구마다 좋아하는 일이 달라요.</p>
     <div class="six" id="six"></div></div>
   <div class="step"><span class="n">2</span><h2>할 일을 하고, 콕 눌러요</h2>
-    <p>다 한 일을 누르면 체크 표시가 생겨요. 잘못 눌렀으면 한 번 더 누르면 지워져요.</p>
+    <p>다 한 미션이나 일정을 누르면 체크 표시가 생겨요. 잘못 눌렀으면 한 번 더 누르면 지워져요.</p>
     <div class="pairs"><div class="mission"><i></i>이 닦기</div><span class="arrow"></span><div class="mission on"><i class="chk"></i>이 닦기</div></div></div>
-  <div class="step"><span class="n">3</span><div class="side"><div><h2>저녁에 확인받아요</h2>
-    <p>엄마나 아빠에게 "확인해 주세요!" 하고 말해요. 확인을 받아야 몬스터가 자라요.</p></div><span class="art" id="happy"></span></div></div>
+  <div class="step"><span class="n">3</span><div class="side"><div><h2>엄마 아빠가 확인해요</h2>
+    <p>누른 일은 엄마 아빠 휴대폰으로 가요. <b>확인!</b>을 받으면 몬스터가 자라요. <b>다시 해 보자</b>가 나오면 한 번 더 하고 눌러요.</p></div><span class="art" id="happy"></span></div></div>
   <div class="qa">
     <div class="q"><h3>할 일을 못 한 날은요?</h3>괜찮아요. 몬스터는 작아지지도, 떠나지도 않아요. 내일 다시 하면 돼요.</div>
     <div class="q"><h3>안 했는데 눌러도 돼요?</h3>안 돼요. 진짜로 한 일만 눌러요. 몬스터와 하는 약속이에요.</div>
@@ -60,7 +60,7 @@ h2 { font-size: 30px; line-height: 40px; margin: 3px 0 4px; } h3 { font-size: 20
 </section>
 <section class="page">
   <div class="step"><span class="n">4</span><h2>몬스터가 쑥쑥 자라요</h2>
-    <p>짝꿍이 좋아하는 일을 하고 확인받으면 1번이 쌓여요. 많이 쌓이면 모습이 바뀌어요. 어떤 모습일까요?</p>
+    <p>무슨 일이든 하나를 확인받을 때마다 1번이 쌓여요. 많이 쌓이면 모습이 바뀌어요. 어떤 모습일까요?</p>
     <div class="grow" id="grow"></div></div>
   <div class="step"><span class="n">5</span><h2>알 조각을 모아요</h2>
     <p>할 일을 거의 다 한 날에는 알 조각을 1개 받아요. 할 일이 5개면 4개를 하면 돼요.</p>
@@ -86,7 +86,7 @@ h2 { font-size: 30px; line-height: 40px; margin: 3px 0 4px; } h3 { font-size: 20
   document.querySelector('.chk').innerHTML = art(PIXELS.check, 2);
   el('happy').innerHTML = art(moth.stages[0], 6);
   h = '';
-  [['처음', 0], ['10번', 1], ['30번', 2], ['60번', 2, 1]].forEach(function (g) { h += '<div><p><b>' + g[0] + '</b></p>' + art(hog.stages[g[1]], 5, g[1] ? { shadow: '#3a4675', gold: g[2] ? '#ffc21a' : null } : {}) + '</div>'; });
+  [['처음', 0], ['50번', 1], ['150번', 2], ['300번', 2, 1]].forEach(function (g) { h += '<div><p><b>' + g[0] + '</b></p>' + art(hog.stages[g[1]], 5, g[1] ? { shadow: '#3a4675', gold: g[2] ? '#ffc21a' : null } : {}) + '</div>'; });
   el('grow').innerHTML = h;
   h = ''; for (i = 0; i < 5; i++) { h += art(PIXELS.shard, 4); }
   el('pieces').innerHTML = h + '<span class="arrow">' + arrow + '</span>' + art(PIXELS.egg[0], 3);
