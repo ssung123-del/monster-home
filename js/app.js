@@ -180,7 +180,7 @@
     var k = state.kids[kid], cost = R.eggCost(k), have = Math.max(0, Math.min(cost, k.shards)), i, out = '';
     if (!R.missing(k).length) { return '<section class="shards"><p><b>몬스터를 모두 모았어요</b></p></section>'; }
     if (R.eggReady(k)) { return '<section class="shards ready"><span class="throb">' + pix(PIXELS.egg[0], 3) + '</span><p><b>알이 완성됐어요</b></p>' + btn('egg', '알 깨우기', { a: kid, cls: 'main' }) + '</section>'; }
-    for (i = 0; i < cost; i++) { out += '<i>' + pix(PIXELS.shard, 2, i < have ? {} : { shadow: '#d9c9a3' }) + '</i>'; }
+    for (i = 0; i < cost; i++) { out += '<i>' + pix(PIXELS.shard, 2, i < have ? {} : { shadow: Mood.on() ? '#59659f' : '#d9c9a3' }) + '</i>'; }
     return '<section class="shards"><p><b>알 조각</b> ' + have + ' / ' + cost + (k.shards < 0 ? '<br><small>다음 조각 ' + (-k.shards) + '개는 먼저 깨어난 알에 채워요</small>' : '') + '</p><div class="pieces" aria-hidden="true">' + out + '</div></section>';
   }
   VIEWS.kid = function () {
@@ -525,6 +525,7 @@
   /* tapping: 누르는 순간에는 시계 때문에 화면을 다시 그리지 않는다. 그리면 누름이 사라진다 */
   function tick(tapping) {
     var changed = checkDay();
+    Mood.apply();
     if (sync.on() && !document.hidden && Date.now() - lastSync > (sync.waiting() && !sync.status().error ? 3000 : SYNC_MS)) { syncNow(); }
     if (Date.now() - last > IDLE_MS && ui.view !== 'home') { last = Date.now(); go('home'); return; }
     if (changed && ['evo', 'egg', 'name', 'pin'].indexOf(ui.view) < 0) { if (ui.modal) { closeModal(); } render(); }
