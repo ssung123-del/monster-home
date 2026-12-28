@@ -116,6 +116,61 @@
 
   var VIEWS = {}, AFTER = {}, ACT = {};
 
+  /* ---------------- 살아 있는 몬스터: 걷고, 뛰고, 두리번거리고, 말한다 ---------------- */
+  var LIFE = { k1: { x: 0, flip: false, turn: 0, act: 0, talk: 0 }, k2: { x: 0, flip: false, turn: 1, act: 0, talk: 0 } }, heard = null, heardAt = 0, TALK_MS = 10000;
+  function hhmm() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function asleep() { return Talk.part(hhmm()) === '잠'; }
+  function mins(t) { return +t.slice(0, 2) * 60 + +t.slice(3); }
+  function speech(kid) {
+    var rec = R.getRec(state, kid, today), now = hhmm(), next = '', soon = null, i, x, left, l;
+    for (i = 0; i < rec.list.length; i++) {
+      x = rec.list[i]; if (rec.checks[R.keyOf(x)]) { continue; }
+      if (!R.isEvent(x)) { next = next || x.title; }
+      else if (R.timeOf(x)) { left = mins(R.timeOf(x)) - mins(now); if (left >= 0 && left <= 40 && !soon) { soon = { title: x.title, min: left }; } }
+    }
+    l = Talk.lines({ now: now, id: state.kids[kid].partner, total: rec.list.length, done: R.doneCount(rec), ok: Object.keys(rec.ok).length, next: next, soon: soon, msgs: R.msgsFor(state, kid, today).map(function (m) { return { from: nameOf(m.from), text: m.text }; }) });
+    return l[LIFE[kid].turn % l.length];
+  }
+  function alive(kid, m, scale) {
+    var id = state.kids[kid].partner, p = LIFE[kid];
+    return '<span class="walk' + (asleep() ? ' sleep' : '') + '" id="walk-' + kid + '" style="transform:translateX(' + p.x + 'px)">' + foot(cells(id, m.stage), scale, '<span class="face' + (p.flip ? ' flip' : '') + '">' + monster(id, m, scale) + '</span>') + (asleep() ? '<span class="zz" aria-hidden="true"><i>z</i><i>z</i></span>' : '') + '</span>';
+  }
+  function hop(kid) { var w = el('walk-' + kid); if (!w || still()) { return; } w.classList.remove('hop'); void w.offsetWidth; w.classList.add('hop'); setTimeout(function () { w.classList.remove('hop'); }, 600); }
+  function speak(kid) { var b = el('say-' + kid); if (b) { b.textContent = speech(kid); b.removeAttribute('role'); } }
+  function wander(kid) {
+    var w = el('walk-' + kid), p = LIFE[kid], room, to, n, r = Math.random();
+    if (!w || still()) { return; }
+    if (r < 0.15) { hop(kid); return; }
+    room = Math.max(16, Math.floor((w.offsetWidth - w.firstChild.offsetWidth) / 2 / 8) * 8);
+    to = Math.round((p.x > 0 ? -1 : p.x < 0 ? 1 : Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.6) * room / 8) * 8; n = Math.abs(to - p.x) / 8;
+    if (r < 0.3 || n < 1) { p.flip = !p.flip; } else { p.flip = to < p.x; }
+    w.querySelector('.face').className = 'face' + (p.flip ? ' flip' : '');
+    if (r < 0.3 || n < 1) { return; }
+    p.x = to; w.classList.remove('hop'); w.classList.add('going');
+    w.style.webkitTransition = w.style.transition = 'transform ' + (n * 0.14).toFixed(2) + 's steps(' + n + ')'; w.style.transform = 'translateX(' + to + 'px)';
+    setTimeout(function () { w.classList.remove('going'); }, n * 140);
+  }
+  /* 1초마다 불린다. 새 한마디가 오면 바로 말한다 */
+  function live() {
+    var now = Date.now();
+    if (PARENT || document.hidden || ui.modal || (ui.view !== 'home' && ui.view !== 'kid')) { return; }
+    if (ui.view === 'kid') {
+      if (ui.say !== heard) { heard = ui.say; heardAt = now; }
+      if (ui.say && now - heardAt > 8000) { ui.say = heard = null; LIFE[ui.kid].talk = now + TALK_MS; speak(ui.kid); }
+    }
+    R.KIDS.forEach(function (kid, i) {
+      var p = LIFE[kid], m, key;
+      if (!state.kids[kid].partner || (ui.view === 'kid' && ui.kid !== kid)) { return; }
+      m = R.msgsFor(state, kid, today)[0]; key = m ? m.date + m.time + m.from + m.text : '';
+      if (key !== p.msg) { if (key && p.msg !== undefined) { p.turn = 0; p.talk = now + TALK_MS * 2; ui.say = null; speak(kid); hop(kid); } p.msg = key; }
+      if (!p.talk || p.talk > now + 60000) { /* 처음이거나 기기의 시계가 바뀌었다 */ p.talk = now + TALK_MS + i * TALK_MS / 2; p.act = now + 2000 + i * 2500; }
+      if (now >= p.talk && !ui.say) { p.turn++; p.talk = now + TALK_MS; speak(kid); }
+      if (now >= p.act) { p.act = now + 4000 + Math.random() * 5000; if (!asleep()) { wander(kid); } }
+    });
+  }
+  /* 아이 방에서 몬스터를 누르면 폴짝 뛰며 다음 말을 한다 */
+  ACT.poke = function () { var p = LIFE[ui.kid]; ui.say = null; p.turn++; p.talk = Date.now() + TALK_MS; speak(ui.kid); hop(ui.kid); };
+
   /* ---------------- 1. 홈 ---------------- */
   function kidCard(kid) {
     var k = state.kids[kid], rec = R.getRec(state, kid, today), m = k.partner && k.monsters[k.partner], done, total, next = null, i, line, alertText = '', pips = '', scale = narrow() ? 4 : tall() ? 8 : 7;
@@ -130,8 +185,8 @@
     if (k.naming) { alertText = '이름을 지어 주세요'; }
     else if (Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { alertText = '두근두근, 변하려고 해요'; }
     else if (R.eggReady(k)) { alertText = '알이 깨어나려고 해요'; }
-    return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '"><span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand' + (alertText ? ' throb' : '') + '">' + foot(cells(k.partner, m.stage), scale, monster(k.partner, m, scale)) + '</span>' +
-      '<span class="card"><b>' + esc(nick(k.partner, m)) + '</b>' + (total ? '<span class="pips" aria-hidden="true">' + pips + '</span><span class="count">' + total + '개 중 ' + done + '개</span>' : '') + '<span class="next">' + line + '</span>' + (alertText ? '<span class="alert">' + alertText + '</span>' : '') + '</span></span></button>';
+    return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '"><span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand' + (alertText ? ' throb' : '') + '">' + alive(kid, m, scale) + '</span>' +
+      '<span class="card"><b>' + esc(nick(k.partner, m)) + '</b>' + (total ? '<span class="pips" aria-hidden="true">' + pips + '</span><span class="count">' + total + '개 중 ' + done + '개</span>' : '') + '<span class="next">' + line + '</span>' + (alertText ? '<span class="alert">' + alertText + '</span>' : '') + '</span><span class="say" id="say-' + kid + '">' + esc(speech(kid)) + '</span></span></button>';
   }
   VIEWS.home = function () {
     var g = state.settings.goal, wait = R.waiting(state).length, got = Math.max(0, state.goalDone), all = R.eventsFor(state, 'all', today, false), reached = R.goalReached(state);
@@ -201,14 +256,14 @@
     else if (st.need && st.done >= st.need) { msg = '오늘은 성공! 남은 것도 할 수 있으면 해 봐요.'; }
     else if (st.need) { msg = (st.need - st.done) + '개만 더 하면 오늘은 성공이에요.'; }
     else { msg = '기한이 넉넉한 미션이에요. 할 수 있을 때 해 봐요.'; }
-    return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '"><p class="bubble" role="status">' + esc(ui.say || '오늘도 만나서 반가워!') + '</p><div class="stand" id="mon">' + foot(cells(k.partner, m.stage), s, monster(k.partner, m, s)) + '</div></div>' +
+    return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '"><p class="bubble" id="say-' + kid + '"' + (ui.say ? ' role="status"' : '') + '>' + esc(ui.say || speech(kid)) + '</p><button type="button" class="stand poke" data-act="poke" aria-label="' + esc(nick(k.partner, m)) + ' 쓰다듬기">' + alive(kid, m, s) + '</button></div>' +
       '<div class="panel"><h2>' + esc(nick(k.partner, m)) + (m.name ? ' <small>' + species(k.partner).stages[m.stage - 1].name + '</small>' : '') + '</h2>' +
       (pr.next === null ? '<p>황금 테두리까지 다 자랐어요. 확인 ' + m.count + '번!</p>' : bar(pr.ratio, 0, '확인 ' + m.count + '번') + '<p>확인 <b>' + pr.left + '번</b> 더 받으면 ' + (m.stage === 3 ? '황금 테두리가 생겨요' : '진화해요') + '</p>') + '</div>' +
       (ev.length ? '<div class="panel"><h2>온 가족 일정</h2>' + eventList(ev) + '</div>' : '') + '</section>' +
       '<section class="right-col">' + shardBox(kid) + '<div class="panel list"><h2>오늘 미션' + (st.total ? ' <small>' + st.total + '개 중 ' + st.done + '개</small>' : '') + '</h2><p class="msg">' + msg + '</p>' + slots + '</div></section></main>';
   };
   ACT.check = function (key) {
-    var kid = ui.kid, k = state.kids[kid], rec = R.getRec(state, kid, today), lines, mon, on;
+    var kid = ui.kid, k = state.kids[kid], rec = R.getRec(state, kid, today), lines, on;
     if (!R.toggle(state, kid, today, key)) { return; }
     save();
     on = rec.checks[key]; lines = SAY[k.partner];
@@ -216,7 +271,7 @@
     else if (R.doneCount(rec) === rec.list.length) { ui.say = '우아, 오늘 미션을 다 했어!'; }
     else { do { lines = SAY[k.partner][Math.floor(Math.random() * 4)]; } while (lines === ui.say); ui.say = lines; }
     render();
-    if (on) { mon = el('mon'); mon.classList.add('hop'); }
+    if (on) { hop(kid); }
   };
 
   /* ---------------- 4. 진화 ---------------- */
@@ -285,7 +340,7 @@
     render();
   };
   /* ---------------- 7. 부모 화면 ---------------- */
-  var TABS = [['ok', '확인'], ['missions', '미션'], ['events', '일정'], ['set', '설정']];
+  var TABS = [['ok', '확인'], ['missions', '미션'], ['events', '일정'], ['talk', '한마디'], ['set', '설정']];
   VIEWS.admin = function () {
     var n = R.waiting(state).length, tab = ui.tab || TABS[0][0];
     if (!PARENT) { return top('부모 앱과 연결하기') + '<main class="admin first">' + syncPanel() + '</main>'; } /* 아이 앱에는 연결 칸만 있다 */
@@ -422,7 +477,7 @@
   function syncNow() { lastSync = Date.now(); sync.run(); }
   function startSync() {
     sync = Sync.create({
-      load: Store.loadSync, save: Store.saveSync, send: Store.send, beacon: Store.beacon, ready: safe,
+      load: Store.loadSync, save: Store.saveSync, send: Store.send, beacon: Store.beacon, ready: function () { var ok = safe(); if (!ok) { lastSync = Date.now() - SYNC_MS + 3000; } return ok; }, /* 만지는 중이면 3초 뒤에 다시 받는다 */
       paused: function () { return !!Store.loadTest(); },
       get: function () { return state; },
       apply: function (s) {
@@ -444,7 +499,7 @@
     var kid = ui.kid, a = R.getRec(old, kid, today), b = R.getRec(state, kid, today), n = Object.keys(b.ok).length - (a ? Object.keys(a.ok).length : 0), k = state.kids[kid], grew = k.partner && k.monsters[k.partner].count > ((old.kids[kid].monsters[k.partner] || {}).count || 0);
     if (!k.partner || k.naming || Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { openKid(kid); return; }
     if (n > 0 || grew) { ui.say = '확인받았어! 나 쑥쑥 크고 있어.'; } else if (Object.keys(b.redo).length > (a ? Object.keys(a.redo).length : 0)) { ui.say = '하나만 다시 해 볼까? 같이 하자!'; }
-    render(); if (grew) { el('mon').classList.add('hop'); }
+    render(); if (grew) { hop(kid); }
   }
   function link(conf) {
     function fail(e) { if (el('code-err')) { el('code-err').textContent = SYNC_ERR[e] || SYNC_ERR.bad; } else { toast(SYNC_ERR[e] || SYNC_ERR.bad); } }
@@ -465,6 +520,24 @@
   ACT.unlink = function () { openModal({ title: '연결을 끊을까요?', body: '이 기기의 기록은 그대로 남고, 앞으로는 다른 기기와 맞추지 않아요.', yes: '연결 끊기', act: function () { sync.disconnect(); render(); toast('연결을 끊었어요.'); } }); };
 
   function backupPanel() { return '<div class="panel"><h2>백업</h2><p>모든 기록을 글로 복사해요. 메모 앱이나 나에게 보내는 메시지에 붙여 두세요. 이름과 비밀번호도 들어 있으니 공개된 곳에는 올리지 마세요.</p>' + btn('backup', '백업 복사하기', { cls: 'main' }) + '<textarea id="backup" class="off" rows="4" readonly aria-label="백업 글"></textarea></div>'; }
+  /* ---- 한마디: 몬스터가 아이에게 오늘 하루 전한다 ---- */
+  var QUICK = ['오늘도 많이 사랑해!', '학교 잘 다녀와!', '조금만 더 힘내자!', '이제 저녁 먹자!', '오늘 정말 멋졌어!', '양치하고 잘 준비하자.'];
+  function seg(act, list, cur) { return '<div class="seg">' + list.map(function (x) { return btn(act, esc(nameOf(x)), { a: x, cls: x === cur ? 'cur' : '', attr: ' aria-pressed="' + (x === cur) + '"' }); }).join('') + '</div>'; }
+  PANES.talk = function () {
+    var list = (state.msgs || []).filter(function (m) { return m.date === today; }).slice().reverse();
+    return '<div class="cols"><section><div class="panel"><h2>몬스터에게 부탁하기</h2><p>몬스터가 말풍선으로 오늘 하루 전해 줘요.</p><h3>누구에게</h3>' + seg('msg-who', ['k1', 'k2', 'both'], draft('msgWho', 'both')) + '<h3>누가</h3>' + seg('msg-from', ['mom', 'dad'], draft('msgFrom', 'mom')) +
+      '<label for="msg">한마디</label><input id="msg" type="text" maxlength="40" autocomplete="off" data-draft="msg" placeholder="40자까지" value="' + esc(draft('msg', '')) + '"><p class="err" id="msg-err" role="alert"></p><div class="row quick">' + QUICK.map(function (q) { return btn('msg-fill', q, { a: q }); }).join('') + '</div>' + btn('msg-send', '보내기', { cls: 'main big' }) + '</div></section>' +
+      '<section><div class="panel"><h2>오늘 보낸 한마디</h2>' + (list.length ? '<ul class="items">' + list.map(function (m) { return '<li><div class="what"><b>' + esc(m.text) + '</b><span>' + esc(nameOf(m.from)) + ', ' + esc(nameOf(m.who)) + '에게, ' + m.time + '</span></div>' + btn('msg-del', '지우기', { a: Sync.canon(m), attr: ' aria-label="' + esc(m.text) + ' 지우기"' }) + '</li>'; }).join('') + '</ul>' : '<p class="empty">아직 보낸 말이 없어요.</p>') + '</div></section></div>';
+  };
+  ACT['msg-who'] = function (a) { saveDraft('msgWho', a); render(); };
+  ACT['msg-from'] = function (a) { saveDraft('msgFrom', a); render(); };
+  ACT['msg-fill'] = function (a) { saveDraft('msg', a); render(); };
+  ACT['msg-send'] = function () {
+    if (!R.addMsg(state, draft('msgWho', 'both'), draft('msgFrom', 'mom'), el('msg').value, today, hhmm())) { el('msg-err').textContent = '전할 말을 써 주세요.'; return; }
+    saveDraft('msg', null); save(); render(); toast('보냈어요. 곧 몬스터가 전해 줄 거예요.');
+  };
+  ACT['msg-del'] = function (a) { state.msgs = state.msgs.filter(function (m) { return Sync.canon(m) !== a; }); save(); render(); toast('지웠어요.'); };
+
   PANES.set = function () {
     var n = state.settings.names, g = state.settings.goal;
     return '<div class="cols"><section><div class="panel"><h2>이름</h2><div class="pair"><div>' + field('dad', '아빠', n.dad, ' maxlength="10"') + '</div><div>' + field('mom', '엄마', n.mom, ' maxlength="10"') + '</div><div>' + field('k1', '첫째', n.k1, ' maxlength="10"') + '</div><div>' + field('k2', '둘째', n.k2, ' maxlength="10"') + '</div></div>' + btn('save-names', '이름 저장', { cls: 'main' }) + '</div>' +
@@ -533,7 +606,7 @@
   function tick(tapping) {
     var changed = checkDay();
     Mood.apply();
-    if (sync.on() && !document.hidden && Date.now() - lastSync > (sync.waiting() && !sync.status().error ? 3000 : SYNC_MS)) { syncNow(); }
+    if (sync.on() && !document.hidden && Math.abs(Date.now() - lastSync) > (sync.waiting() && !sync.status().error ? 3000 : SYNC_MS)) { syncNow(); }
     if (!document.hidden && Date.now() - lastBuild > 1200000 && Date.now() - last > 60000) { fresh(); }
     if (!PARENT && Date.now() - last > IDLE_MS && ui.view !== 'home') { last = Date.now(); go('home'); return; }
     if (changed && ['evo', 'egg', 'name', 'pin'].indexOf(ui.view) < 0) { if (ui.modal) { closeModal(); } render(); }
@@ -591,7 +664,7 @@
   Store.load(function (saved) {
     state = saved && saved.version === 1 ? R.normalize(saved) : R.newState();
     drafts = Store.loadDrafts(); today = R.dateKey(new Date()); startSync();
-    R.syncDay(state, today); save(); render(); setInterval(function () { tick(); }, 1000);
+    R.syncDay(state, today); save(); render(); setInterval(function () { tick(); live(); }, 1000);
     /* 연결 주소로 열었으면 바로 연결한다. 홈 화면에 추가한 아이콘도 이 주소를 기억한다 */
     var c = Sync.parseCode(window.location.hash);
     if (c && !sync.on()) { link(c); }

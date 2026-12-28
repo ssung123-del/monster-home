@@ -173,6 +173,20 @@ var Rules = (function () {
     }).sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
   }
 
+  /* ---- 부모의 한마디: 몬스터가 그날 하루 전한다. 한 번이라도 쓴 뒤에는 비어도 []로 남긴다(옛 앱이 지운 것과 구별) ---- */
+  var MSG_MAX = 40;
+  function cleanMsgs(v) {
+    return arr(v).map(obj).filter(function (m) { return ['k1', 'k2', 'both'].indexOf(m.who) >= 0 && ['dad', 'mom'].indexOf(m.from) >= 0 && typeof m.text === 'string' && m.text && isDate(m.date) && /^\d\d:\d\d$/.test(m.time); })
+      .map(function (m) { return { who: m.who, from: m.from, text: str(m.text, '', MSG_MAX), date: m.date, time: m.time }; });
+  }
+  function addMsg(s, who, from, text, date, time) {
+    text = String(text).replace(/\s+/g, ' ').trim().slice(0, MSG_MAX);
+    if (!text) { return false; }
+    s.msgs = (s.msgs || []).filter(function (m) { return m.date >= date; }).slice(-9).concat([{ who: who, from: from, text: text, date: date, time: time }]);
+    return true;
+  }
+  function msgsFor(s, kid, date) { return (s.msgs || []).filter(function (m) { return m.date === date && (m.who === kid || m.who === 'both'); }).reverse().slice(0, 3); }
+
   /* ---- 공동 목표 ---- */
   function goalReached(s) { return s.goalDone >= s.settings.goal.target; }
   function newGoal(s, title, target) {
@@ -237,6 +251,7 @@ var Rules = (function () {
       b.shards = int(a.shards, 0); b.hatched = Math.max(0, int(a.hatched, 0));
     });
     s.missions = cleanMissions(x.missions); s.events = cleanEvents(x.events);
+    if (Array.isArray(x.msgs)) { s.msgs = cleanMsgs(x.msgs); }
     if (obj(x.prev).missions) { s.prev.missions = cleanMissions(x.prev.missions); }
     if (obj(x.prev).events) { s.prev.events = cleanEvents(x.prev.events); }
     for (d in obj(x.days)) {
@@ -264,7 +279,7 @@ var Rules = (function () {
     waiting: waiting, accept: accept, cancel: cancel, sendBack: sendBack, settle: settle,
     pendingEvo: pendingEvo, finishEvo: finishEvo, progress: progress,
     choosePartner: choosePartner, setPartner: setPartner, missing: missing, eggCost: eggCost, eggReady: eggReady, hatch: hatch,
-    eventsFor: eventsFor, goalReached: goalReached, newGoal: newGoal
+    eventsFor: eventsFor, addMsg: addMsg, msgsFor: msgsFor, goalReached: goalReached, newGoal: newGoal
   };
 }());
 if (typeof module !== 'undefined') { module.exports = Rules; }

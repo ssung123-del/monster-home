@@ -78,6 +78,7 @@ var Sync = (function () {
     var o, dead = {}, epoch;
     if (!b) { return copyOf(t); }
     if (b.app === 2 && t.app !== 2) { t = heal(copyOf(b), copyOf(t)); }
+    if (b.msgs && !t.msgs) { t = copyOf(t); t.msgs = b.msgs; } /* 한마디를 모르는 옛 앱이 저장했다 */
     b = R.normalize(b); m = R.normalize(m); t = R.normalize(t); epoch = b.epoch;
     if (t.epoch !== epoch) { return t; } if (m.epoch !== epoch) { return m; } /* 초기화와 복원 */
     /* 60일이 지나 한쪽이라도 지운 날의 보상은 굳은 것으로 본다 */
@@ -93,6 +94,7 @@ var Sync = (function () {
       o.days[d] = {};
       KIDS.forEach(function (k) { o.days[d][k] = mergeRec((b.days[d] || {})[k], (m.days[d] || {})[k], (t.days[d] || {})[k]); });
     });
+    if (m.msgs || t.msgs) { o.msgs = list3(b.msgs || [], m.msgs || [], t.msgs || []); }
     R.settle(o); reward(o, dead, 1);
     KIDS.forEach(function (k) { var ms = o.kids[k].monsters; Object.keys(ms).forEach(function (id) { ms[id].count = Math.max(0, ms[id].count); }); });
     return copyOf(o);
