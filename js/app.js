@@ -183,11 +183,14 @@
   /* 아이 방에서 몬스터를 누르면 폴짝 뛰며 다음 말을 한다 */
   ACT.poke = function () { var p = LIFE[ui.kid]; ui.say = null; p.turn++; p.talk = Date.now() + TALK_MS; speak(ui.kid); hop(ui.kid); };
 
+  /* 새해 장식(tools/newyear.py). 1월이 지나면 저절로 사라진다 */
+  function festive() { return today >= '2026-12-31' && today <= '2027-01-31' ? '<span class="ny ny-flags" aria-hidden="true"></span><span class="ny ny-scroll" aria-hidden="true"></span><span class="ny ny-pouch" aria-hidden="true"></span>' : ''; }
+
   /* ---------------- 1. 홈 ---------------- */
   function kidCard(kid) {
     var k = state.kids[kid], rec = R.getRec(state, kid, today), m = k.partner && k.monsters[k.partner], done, total, next = upNext(rec), i, line, alertText = '', pips = '', scale = narrow() ? 4 : tall() ? 8 : 7;
     if (!m) {
-      return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-hog"><span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand">' + foot(PIXELS.egg[0].rows[0].length / 2, narrow() ? 4 : 7, pix(PIXELS.egg[0], narrow() ? 4 : 7)) + '</span><span class="card"><b>첫 짝꿍을 골라요</b><span class="next">눌러서 몬스터를 만나 보세요</span></span></span></button>';
+      return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-hog">' + festive() + '<span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand">' + foot(PIXELS.egg[0].rows[0].length / 2, narrow() ? 4 : 7, pix(PIXELS.egg[0], narrow() ? 4 : 7)) + '</span><span class="card"><b>첫 짝꿍을 골라요</b><span class="next">눌러서 몬스터를 만나 보세요</span></span></span></button>';
     }
     done = R.doneCount(rec); total = rec.list.length;
     for (i = 0; i < total; i++) { pips += '<i' + (i < done ? ' class="on"' : '') + '></i>'; }
@@ -197,7 +200,7 @@
     if (k.naming) { alertText = '이름을 지어 주세요'; }
     else if (Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { alertText = '두근두근, 변하려고 해요'; }
     else if (R.eggReady(k)) { alertText = '알이 깨어나려고 해요'; }
-    return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '"><span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand' + (alertText ? ' throb' : '') + '">' + alive(kid, m, scale) + '</span>' +
+    return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '">' + festive() + '<span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand' + (alertText ? ' throb' : '') + '">' + alive(kid, m, scale) + '</span>' +
       '<span class="card"><b>' + esc(nick(k.partner, m)) + '</b>' + (total ? '<span class="pips" aria-hidden="true">' + pips + '</span><span class="count">' + total + '개 중 ' + done + '개</span>' : '') + '<span class="next">' + line + '</span>' + (alertText ? '<span class="alert">' + alertText + '</span>' : '') + '</span><span class="say" id="say-' + kid + '">' + esc(speech(kid)) + '</span></span></button>';
   }
   VIEWS.home = function () {
@@ -269,7 +272,7 @@
     else if (st.need && st.done >= st.need) { msg = '오늘은 성공! 남은 것도 할 수 있으면 해 봐요.'; }
     else if (st.need) { msg = (st.need - st.done) + '개만 더 하면 오늘은 성공이에요.'; }
     else { msg = '기한이 넉넉한 미션이에요. 할 수 있을 때 해 봐요.'; }
-    return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '"><p class="bubble" id="say-' + kid + '"' + (ui.say ? ' role="status"' : '') + '>' + esc(ui.say || speech(kid)) + '</p><button type="button" class="stand poke" data-act="poke" aria-label="' + esc(nick(k.partner, m)) + ' 쓰다듬기">' + alive(kid, m, s) + '</button></div>' +
+    return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '">' + festive() + '<p class="bubble" id="say-' + kid + '"' + (ui.say ? ' role="status"' : '') + '>' + esc(ui.say || speech(kid)) + '</p><button type="button" class="stand poke" data-act="poke" aria-label="' + esc(nick(k.partner, m)) + ' 쓰다듬기">' + alive(kid, m, s) + '</button></div>' +
       '<div class="panel"><h2>' + esc(nick(k.partner, m)) + (m.name ? ' <small>' + species(k.partner).stages[m.stage - 1].name + '</small>' : '') + '</h2>' +
       (pr.next === null ? '<p>황금 테두리까지 다 자랐어요. 확인 ' + m.count + '번!</p>' : bar(pr.ratio, 0, '확인 ' + m.count + '번') + '<p>확인 <b>' + pr.left + '번</b> 더 받으면 ' + (m.stage === 3 ? '황금 테두리가 생겨요' : '진화해요') + '</p>') + '</div>' +
       shardBox(kid) + (ev.length ? '<div class="panel"><h2>온 가족 일정</h2>' + eventList(ev) + '</div>' : '') + '</section>' +
