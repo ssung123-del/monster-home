@@ -216,10 +216,10 @@
   VIEWS.home = function () {
     var g = state.settings.goal, wait = R.waiting(state).length, got = Math.max(0, state.goalDone), all = R.eventsFor(state, 'all', today, false), reached = R.goalReached(state);
     shownMinute = clockText(new Date());
-    return (sync.on() ? '' : '<div class="strip"><p>아직 부모 앱과 연결되지 않았어요. 연결해야 엄마 아빠가 확인해 줄 수 있어요.</p>' + btn('connect', '연결하기') + '</div>') + '<header class="sky"><div class="now"><b>' + shownMinute + '</b><span>' + dateText(today) + '</span></div>' +
-      '<section class="goal' + (reached ? ' reached' : '') + '"><h2>' + (reached ? '우리가 해냈어요! ' : '가족 목표: ') + esc(g.title) + '</h2>' + bar(got / g.target, wait / g.target, g.target + '개 중 ' + got + '개') + '<p><b>' + got + ' / ' + g.target + '</b>' + (wait ? '<span class="key"></span>확인 기다리는 중 ' + wait : '') + '</p></section>' + (sync.on() ? refreshBtn() : '') + '</header>' + roof() + '<main class="house"><div class="rooms">' + R.KIDS.map(function (kid) { return kidCard(kid) + dayNote(kid); }).join('') +
-      (all.length ? '<section class="living whole"><div class="note wide"><h2>온 가족</h2>' + eventList(all) + '</div></section>' : '') + '</div></main><div class="ground"></div>' + (Store.loadTest() ? '<div class="strip"><p>시험 중이에요. 지금 기록은 연습용이에요.</p>' + btn('test-back', '시험 전으로 되돌리기') + '</div>' : '') +
-      (window.navigator.standalone === false && !drafts.hint ? '<div class="hint"><p>공유 버튼에서 "홈 화면에 추가"를 누르고, 홈 화면의 아이콘으로 열어 시작하세요. 여기에 쌓은 기록은 홈 화면 앱으로 옮겨지지 않아요.</p>' + btn('hint', '알겠어요') + '</div>' : '');
+    return (sync.on() ? '' : '<div class="strip"><p>아직 부모 앱과 연결되지 않았어요. 연결해야 엄마 아빠가 확인해 줄 수 있어요.</p>' + btn('connect', '연결하기') + '</div>') + (Store.loadTest() ? '<div class="strip"><p>시험 중이에요. 지금 기록은 연습용이에요.</p>' + btn('test-back', '시험 전으로 되돌리기') + '</div>' : '') +
+      (window.navigator.standalone === false && !drafts.hint ? '<div class="hint"><p>공유 버튼에서 "홈 화면에 추가"를 누르고, 홈 화면의 아이콘으로 열어 시작하세요. 여기에 쌓은 기록은 홈 화면 앱으로 옮겨지지 않아요.</p>' + btn('hint', '알겠어요') + '</div>' : '') + '<header class="sky"><div class="now"><b>' + shownMinute + '</b><span>' + dateText(today) + '</span></div>' +
+      '<section class="goal' + (reached ? ' reached' : '') + '"><h2>' + (reached ? '우리가 해냈어요! ' : '가족 목표: ') + esc(g.title) + '</h2>' + bar(got / g.target, wait / g.target, g.target + '개 중 ' + got + '개') + '<p><b>' + got + ' / ' + g.target + '</b>' + (wait ? '<span class="key"></span>확인 기다리는 중 ' + wait : '') + '</p></section>' + (sync.on() ? refreshBtn() : '') + '</header>' + roof() + '<main class="house"><div class="rooms' + (all.length ? '' : ' roomy') + '">' + R.KIDS.map(function (kid) { return kidCard(kid) + dayNote(kid); }).join('') +
+      (all.length ? '<section class="living whole"><div class="note wide"><h2>온 가족</h2>' + eventList(all) + '</div></section>' : '') + '</div></main><div class="ground"></div>';
   };
   ACT.home = function () { go(HOME); };
   ACT.kid = function (a) { openKid(a); };
