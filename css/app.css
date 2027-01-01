@@ -214,8 +214,21 @@ label { display: block; margin: 10px 0 4px; font-weight: 700; }
 .night .items .bad { background: #5a3258; } .night .items .bad span { color: #ffc4ba; }
 .night .shade { background: rgba(6, 8, 30, .75); } .night #toast { background: #0c1136; border-color: #97a4e0; }
 
+/* 할 일이 많은 날: 아이 방은 두 줄, 부모 앱은 한 줄에 하나 */
+.two { grid-template-columns: 320px 1fr; }
+.list h2 { display: inline-block; margin-right: 12px; } .list .msg { display: inline-block; }
+.part { display: flex; align-items: center; } .part small { margin-left: 10px; } .part.full small { padding: 0 8px; color: var(--navy); background: var(--yellow); font-weight: 700; }
+.list .missions { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 8px; margin-top: 6px; } .list .missions li { min-width: 0; margin: 0; }
+.list .mission { height: 100%; min-height: 56px; padding: 4px 10px; } .list .box { margin-right: 10px; } .list .tag { margin-left: 6px; padding: 0 6px; }
+.at { font-size: 18px; } .due { display: block; line-height: 20px; } .again { display: table; padding: 0 6px; color: var(--navy); background: #ffc9a8; font-weight: 700; }
+.left .shards { flex-wrap: wrap; min-height: 0; } .left .shards p { white-space: nowrap; } .left .shards small { white-space: normal; } .left .pieces { max-width: 190px; } .left .shards.ready .btn { width: 100%; margin-top: 8px; }
+.tight { display: flex; align-items: center; padding: 8px 0; } .tight > p { flex: 1; min-width: 0; margin: 0; } .tight .pair2 { flex: none; grid-template-columns: auto auto; grid-gap: 8px; margin: 0 0 0 10px; } .tight .btn { min-width: 68px; min-height: 48px; }
+.chips { display: flex; flex-wrap: wrap; margin: 6px -3px 0; } .chips li { margin: 3px; padding: 2px 8px; border: 2px solid var(--soft); background: var(--paper); font-size: 16px; line-height: 24px; } .chips em { font-style: normal; font-weight: 700; color: #8a5200; } .night .chips em { color: #ffd48a; }
+.btn.fold { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: 12px 0 0; padding: 4px 0; text-align: left; background: none; border: 0; border-top: 2px solid #d8cfb4; box-shadow: none; } .night .btn.fold { background: none; border-top-color: #4b579c; box-shadow: none; } .fold-go { font-size: 16px; text-decoration: underline; } .fold + textarea, .fold + p + textarea { margin-top: 8px; }
+.slim { margin-bottom: 8px; } .slim li { padding: 2px 0; } .slim .what b, .slim .what span { display: inline; } .slim .what b { margin-right: 6px; } .slim .what span { color: var(--soft); } .slim .btn { min-height: 44px; padding: 2px 10px; font-size: 16px; }
+
 @media (min-width: 901px) and (min-height: 730px) { .kidroom .wall { min-height: 300px; } .kidroom .stand { bottom: 12px; } }
-@media (max-width: 900px) { .two { grid-template-columns: 320px 1fr; } .notes { grid-template-columns: 1fr 1fr; } .kidroom .wall { min-height: 440px; padding: 76px 12px 220px; background-size: 0 0, 0 0, 100% 16px, 128px 128px; } .kidroom .stand { left: 0; right: 0; width: auto; } .night .kidroom .wall { background-size: 540px 540px, 0 0, 100% 16px, 100% 100%, 128px 128px; background-position: 50% 100%, 0 0, 0 0, 0 0, 0 0; } }
+@media (max-width: 900px) { .two { grid-template-columns: 280px 1fr; } .list .missions { grid-template-columns: 1fr; } .notes { grid-template-columns: 1fr 1fr; } .kidroom .wall { min-height: 440px; padding: 76px 12px 220px; background-size: 0 0, 0 0, 100% 16px, 128px 128px; } .kidroom .stand { left: 0; right: 0; width: auto; } .night .kidroom .wall { background-size: 540px 540px, 0 0, 100% 16px, 100% 100%, 128px 128px; background-position: 50% 100%, 0 0, 0 0, 0 0, 0 0; } }
 @media (max-width: 699px) {
   #app { padding: 8px; }
   .sky { grid-template-columns: 1fr auto; grid-gap: 10px; padding: 0 4px 8px; } .goal { grid-column: 1 / 3; grid-row: 2; }
@@ -226,7 +239,8 @@ label { display: block; margin: 10px 0 4px; font-weight: 700; }
   .notes { grid-gap: 8px; } .living { padding: 8px; } .note { padding: 6px 8px; }
   .top { grid-gap: 6px; } .top h1 { font-size: 18px; line-height: 24px; } .top .btn { padding: 4px 8px; }
   .six { grid-template-columns: 1fr 1fr; grid-gap: 8px; } .six.book { grid-template-columns: 1fr; } .pick .cap { padding: 8px; }
-  .wall.big { height: 264px; } .mission { font-size: 18px; line-height: 24px; }
+  .left { display: contents; } .two { grid-gap: 8px; } .two .panel, .two .shards, .wall.big { margin-bottom: 0; } .left .wall.big { order: 1; } .right-col { order: 2; } .left .panel, .left .shards { order: 3; }
+  .wall.big { height: 224px; } .mission { font-size: 18px; line-height: 24px; }
   .shards { flex-wrap: wrap; } .stage { min-height: calc(100vh - 16px); } .hero { height: 220px; }
   .tabs { flex-wrap: wrap; } .tabs .btn { margin: 0 0 -4px -4px; } .tabs .btn:first-child { margin-left: -4px; } .tabs { padding-left: 4px; margin-bottom: 16px; }
 }

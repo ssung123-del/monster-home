@@ -121,6 +121,18 @@
   function hhmm() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function asleep() { return Talk.part(hhmm()) === '잠'; }
   function mins(t) { return +t.slice(0, 2) * 60 + +t.slice(3); }
+  /* 다음 할 일: 40분 안에 시작하는 일정, 남은 미션, 남은 일정 순서 */
+  function upNext(rec) {
+    var now = mins(hhmm()), soon = null, mission = null, event = null;
+    rec.list.forEach(function (x) {
+      var left;
+      if (rec.checks[R.keyOf(x)]) { return; }
+      if (!R.isEvent(x)) { mission = mission || x; return; }
+      event = event || x; left = R.timeOf(x) ? mins(R.timeOf(x)) - now : -1;
+      if (left >= 0 && left <= 40 && !soon) { soon = x; }
+    });
+    return soon || mission || event;
+  }
   function speech(kid) {
     var rec = R.getRec(state, kid, today), now = hhmm(), next = '', soon = null, i, x, left, l;
     for (i = 0; i < rec.list.length; i++) {
@@ -173,15 +185,15 @@
 
   /* ---------------- 1. 홈 ---------------- */
   function kidCard(kid) {
-    var k = state.kids[kid], rec = R.getRec(state, kid, today), m = k.partner && k.monsters[k.partner], done, total, next = null, i, line, alertText = '', pips = '', scale = narrow() ? 4 : tall() ? 8 : 7;
+    var k = state.kids[kid], rec = R.getRec(state, kid, today), m = k.partner && k.monsters[k.partner], done, total, next = upNext(rec), i, line, alertText = '', pips = '', scale = narrow() ? 4 : tall() ? 8 : 7;
     if (!m) {
       return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-hog"><span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand">' + foot(PIXELS.egg[0].rows[0].length / 2, narrow() ? 4 : 7, pix(PIXELS.egg[0], narrow() ? 4 : 7)) + '</span><span class="card"><b>첫 짝꿍을 골라요</b><span class="next">눌러서 몬스터를 만나 보세요</span></span></span></button>';
     }
     done = R.doneCount(rec); total = rec.list.length;
-    for (i = 0; i < total; i++) { pips += '<i' + (i < done ? ' class="on"' : '') + '></i>'; if (!next && !rec.checks[R.keyOf(rec.list[i])]) { next = rec.list[i]; } }
+    for (i = 0; i < total; i++) { pips += '<i' + (i < done ? ' class="on"' : '') + '></i>'; }
     if (!total) { line = '오늘은 미션이 없어요'; }
     else if (!next) { line = rec.approved ? '모두 확인받았어요!' : '다 했어요! 확인을 기다려요'; }
-    else { line = '<em>다음</em> ' + esc(next.title); }
+    else { line = '<em>다음</em> ' + (R.timeOf(next) ? R.timeOf(next) + ' ' : '') + esc(next.title); }
     if (k.naming) { alertText = '이름을 지어 주세요'; }
     else if (Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { alertText = '두근두근, 변하려고 해요'; }
     else if (R.eggReady(k)) { alertText = '알이 깨어나려고 해요'; }
@@ -237,16 +249,17 @@
     return '<section class="shards"><p><b>알 조각</b> ' + have + ' / ' + cost + (k.shards < 0 ? '<br><small>다음 조각 ' + (-k.shards) + '개는 먼저 깨어난 알에 채워요</small>' : '') + '</p><div class="pieces" aria-hidden="true">' + out + '</div></section>';
   }
   function when(x) { return x.due ? (x.due < today ? '기한 지남' : x.due === today ? '오늘까지' : dateText(x.due) + '까지') : ''; }
+  /* 일정도 시각에 따라 아침, 낮, 저녁에 함께 넣는다 */
+  function partOf(x) { var t = R.timeOf(x); return !R.isEvent(x) ? x.slot : !t ? '하루 종일' : t < '12:00' ? '아침' : t < '18:00' ? '낮' : '저녁'; }
   VIEWS.kid = function () {
     var kid = ui.kid, k = state.kids[kid], m = k.monsters[k.partner], rec = R.getRec(state, kid, today), st = R.status(state, kid, today), pr = R.progress(m), ev = R.eventsFor(state, 'all', today, false), slots = '', s, msg;
-    ['일정'].concat(R.SLOTS).forEach(function (sl) {
-      var l = rec.list.filter(function (x) { return R.isEvent(x) ? sl === '일정' : x.slot === sl; });
+    ['하루 종일'].concat(R.SLOTS).forEach(function (sl) {
+      var l = rec.list.filter(function (x) { return partOf(x) === sl; }), n = l.filter(function (x) { return rec.checks[R.keyOf(x)]; }).length;
       if (!l.length) { return; }
-      slots += '<h3>' + (sl === '일정' ? '오늘 일정' : sl) + '</h3><ul class="missions">' + l.map(function (x) {
-        var key = R.keyOf(x), on = !!rec.checks[key], ok = rec.ok.hasOwnProperty(key), sub = (R.timeOf(x) ? '<b>' + R.timeOf(x) + '</b> ' : ''), tag = '';
-        if (ok) { tag = '<span class="tag mine">확인!</span>'; } else if (on) { tag = '<span class="tag">기다리는 중</span>'; } else if (rec.redo[key]) { tag = '<span class="tag redo">다시 해 보자</span>'; }
-        else if (x.due) { tag = '<span class="tag">' + when(x) + '</span>'; } else if (x.routine) { tag = '<span class="tag">' + R.ROUTINES[x.routine] + '</span>'; }
-        return '<li><button type="button" class="mission' + (on ? ' on' : '') + (ok ? ' ok' : '') + '" data-act="check" data-a="' + esc(key) + '" aria-pressed="' + on + '"' + (ok ? ' disabled' : '') + '><span class="in"><span class="box">' + (on ? pix(PIXELS.check, 2) : '') + '</span><span class="t">' + sub + esc(x.title) + '</span>' + tag + '</span></button></li>';
+      slots += '<h3 class="part' + (n === l.length ? ' full' : '') + '">' + sl + ' <small>' + (n === l.length ? '다 했어요!' : l.length + '개 중 ' + n + '개') + '</small></h3><ul class="missions">' + l.map(function (x) {
+        var key = R.keyOf(x), on = !!rec.checks[key], ok = rec.ok.hasOwnProperty(key), sub = (R.timeOf(x) ? '<b class="at">' + R.timeOf(x) + '</b> ' : ''), tag = '';
+        if (ok) { tag = '<span class="tag mine">확인!</span>'; } else if (on) { tag = '<span class="tag">기다림</span>'; }
+        return '<li><button type="button" class="mission' + (on ? ' on' : '') + (ok ? ' ok' : '') + '" data-act="check" data-a="' + esc(key) + '" aria-pressed="' + on + '"' + (ok ? ' disabled' : '') + '><span class="in"><span class="box">' + (on ? pix(PIXELS.check, 2) : '') + '</span><span class="t">' + sub + esc(x.title) + (x.due && !on ? '<small class="due">' + when(x) + '</small>' : '') + (rec.redo[key] && !on ? '<small class="due again">다시 해 보자</small>' : '') + '</span>' + tag + '</span></button></li>';
       }).join('') + '</ul>';
     });
     s = narrow() ? 6 : m.stage === 3 ? 7 : 8;
@@ -259,8 +272,8 @@
     return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '"><p class="bubble" id="say-' + kid + '"' + (ui.say ? ' role="status"' : '') + '>' + esc(ui.say || speech(kid)) + '</p><button type="button" class="stand poke" data-act="poke" aria-label="' + esc(nick(k.partner, m)) + ' 쓰다듬기">' + alive(kid, m, s) + '</button></div>' +
       '<div class="panel"><h2>' + esc(nick(k.partner, m)) + (m.name ? ' <small>' + species(k.partner).stages[m.stage - 1].name + '</small>' : '') + '</h2>' +
       (pr.next === null ? '<p>황금 테두리까지 다 자랐어요. 확인 ' + m.count + '번!</p>' : bar(pr.ratio, 0, '확인 ' + m.count + '번') + '<p>확인 <b>' + pr.left + '번</b> 더 받으면 ' + (m.stage === 3 ? '황금 테두리가 생겨요' : '진화해요') + '</p>') + '</div>' +
-      (ev.length ? '<div class="panel"><h2>온 가족 일정</h2>' + eventList(ev) + '</div>' : '') + '</section>' +
-      '<section class="right-col">' + shardBox(kid) + '<div class="panel list"><h2>오늘 미션' + (st.total ? ' <small>' + st.total + '개 중 ' + st.done + '개</small>' : '') + '</h2><p class="msg">' + msg + '</p>' + slots + '</div></section></main>';
+      shardBox(kid) + (ev.length ? '<div class="panel"><h2>온 가족 일정</h2>' + eventList(ev) + '</div>' : '') + '</section>' +
+      '<section class="right-col"><div class="panel list"><h2>오늘 할 일' + (st.total ? ' <small>' + st.total + '개 중 ' + st.done + '개</small>' : '') + '</h2><p class="msg">' + msg + '</p>' + slots + '</div></section></main>';
   };
   ACT.check = function (key) {
     var kid = ui.kid, k = state.kids[kid], rec = R.getRec(state, kid, today), lines, on;
@@ -358,8 +371,10 @@
   function askRow(w) {
     var can = w.date === today || w.item.due, a = w.kid + '|' + w.date, sub = [dayName(w.date), R.isEvent(w.item) ? ('일정 ' + R.timeOf(w.item)).trim() : w.item.slot];
     if (w.item.due) { sub.push(when(w.item)); }
-    return '<li class="ask"><p><b>' + esc(w.item.title) + '</b><span>' + sub.join(', ') + '</span></p><div class="pair2">' + btn('back', can ? '다시 해 보자' : '안 했어요', { a: a, b: w.key, attr: ' aria-label="' + esc(w.item.title) + ', ' + (can ? '다시 해 보자' : '안 했어요') + '"' }) + btn('ok', '확인', { a: a, b: w.key, cls: 'main', attr: ' aria-label="' + esc(w.item.title) + ' 확인"' }) + '</div></li>';
+    return '<li class="ask tight"><p><b>' + esc(w.item.title) + '</b><span>' + sub.join(', ') + '</span></p><div class="pair2">' + btn('back', can ? '다시' : '안 함', { a: a, b: w.key, attr: ' aria-label="' + esc(w.item.title) + ', ' + (can ? '다시 해 보자' : '안 함') + '"' }) + btn('ok', '확인', { a: a, b: w.key, cls: 'main', attr: ' aria-label="' + esc(w.item.title) + ' 확인"' }) + '</div></li>';
   }
+  function foldBtn(id, label) { return btn('fold', label + '<span class="fold-go">' + (ui[id] ? '접기' : '보기') + '</span>', { a: id, cls: 'fold', attr: ' aria-expanded="' + !!ui[id] + '"' }); }
+  ACT.fold = function (id) { ui[id] = !ui[id]; render(); };
   PANES.ok = function () {
     var all = R.waiting(state), out = '<div class="line"><p id="sync-line" role="status">' + syncLine() + '</p>' + refreshBtn() + '</div>';
     if (just && (just.ok ? !recOf(just) || !recOf(just).ok.hasOwnProperty(just.key) : !recOf(just) || recOf(just).checks[just.key])) { just = null; }
@@ -368,8 +383,8 @@
       var mine = all.filter(function (w) { return w.kid === kid; }), rec = R.getRec(state, kid, today), st = R.status(state, kid, today), oks = rec.list.filter(function (x) { return rec.ok.hasOwnProperty(R.keyOf(x)); }), left = rec.list.filter(function (x) { return !rec.checks[R.keyOf(x)]; });
       return '<section class="panel"><h2>' + esc(nameOf(kid)) + ' <small>' + (st.total ? '오늘 ' + st.total + '개 중 ' + st.done + '개 했어요' : '오늘은 미션이 없어요') + '</small></h2>' +
         (mine.length ? '<ul class="asks">' + mine.map(askRow).join('') + '</ul>' : '<p class="empty">기다리는 일이 없어요.</p>') +
-        (left.length ? '<h3>아직 안 한 일</h3><ul class="plain-list">' + left.map(function (x) { return '<li>' + esc(x.title) + (rec.redo[R.keyOf(x)] ? ' <em>다시 하는 중</em>' : '') + '</li>'; }).join('') + '</ul>' : '') +
-        (oks.length ? '<h3>오늘 확인한 일</h3><ul class="items">' + oks.map(function (x) { return '<li><span class="what">' + esc(x.title) + '</span>' + btn('cancel', '취소', { a: kid + '|' + today, b: R.keyOf(x), attr: ' aria-label="' + esc(x.title) + ' 확인 취소"' }) + '</li>'; }).join('') + '</ul>' : '') + '</section>';
+        (left.length ? '<h3>아직 안 한 일 <small>' + left.length + '개</small></h3><ul class="chips">' + left.map(function (x) { return '<li>' + esc(x.title) + (rec.redo[R.keyOf(x)] ? ' <em>다시 하는 중</em>' : '') + '</li>'; }).join('') + '</ul>' : '') +
+        (oks.length ? foldBtn('ok-' + kid, '오늘 확인한 일 ' + oks.length + '개') + (!ui['ok-' + kid] ? '' : '<ul class="items">' + oks.map(function (x) { return '<li><span class="what">' + esc(x.title) + '</span>' + btn('cancel', '취소', { a: kid + '|' + today, b: R.keyOf(x), attr: ' aria-label="' + esc(x.title) + ' 확인 취소"' }) + '</li>'; }).join('') + '</ul>') : '') + '</section>';
     }).join('') + '</div>';
   };
   /* 누르면 줄이 당겨 올라오므로, 두 번 누름이 다음 일까지 확인하지 않게 잠깐 쉰다 */
@@ -402,11 +417,28 @@
     events: { word: '일정', cols: '대상, 시각, 내용, 날짜 또는 요일', help: '대상은 아빠, 엄마, 첫째, 둘째, 둘 다, 온 가족. 시각은 19:00처럼, 하루 종일이면 종일. 날짜는 1/5, 매주 반복이면 월수처럼 써요.', parse: Bulk.parseEvents, format: Bulk.formatEvents, same: Bulk.sameEvent,
       text: function (e) { return '<b>' + esc(e.title) + '</b><span>' + esc(nameOf(e.who)) + ', ' + (e.time || '종일') + ', ' + (e.date ? e.date.slice(0, 4) + '년 ' + dateText(e.date) : '매주 ' + Bulk.dayText(e.days)) + (e.date && e.date < today ? ' (지남)' : '') + '</span>'; } }
   };
+  /* 사람마다 묶고, 미션은 시간대 순서, 일정은 매주 반복 다음에 날짜 순서. 지난 것은 접어 둔다 */
+  function endOf(x) { return x.date || x.due || ''; }
+  function rank(x) { return (endOf(x) || '0') + '|' + (x.slot ? R.SLOTS.indexOf(x.slot) : x.time || ''); }
+  function brief(x) {
+    var d = x.days ? Bulk.dayText(x.days) : (+endOf(x).slice(5, 7)) + '/' + (+endOf(x).slice(8)) + ' ' + WEEK[R.weekday(endOf(x))].charAt(0) + (x.due ? '까지' : '');
+    return '<b>' + esc(x.title) + '</b> <span>' + (x.slot || x.time || '종일') + ', ' + d + '</span>';
+  }
+  function grouped(kind) {
+    var all = state[kind].map(function (x, i) { return { x: x, i: i }; }).sort(function (a, b) { var p = rank(a.x), q = rank(b.x); return p < q ? -1 : p > q ? 1 : a.i - b.i; });
+    function old(r) { return !!endOf(r.x) && endOf(r.x) < today; }
+    function rows(l, who) { return '<ul class="items slim">' + l.map(function (r) { return '<li><span class="what">' + (who ? esc(nameOf(r.x.who)) + ' ' : '') + brief(r.x) + '</span>' + btn('del', '삭제', { a: kind, b: r.i, attr: ' aria-label="' + esc(r.x.title) + ' 삭제"' }) + '</li>'; }).join('') + '</ul>'; }
+    var gone = all.filter(old);
+    return ['k1', 'k2', 'both', 'all', 'dad', 'mom'].map(function (w) {
+      var l = all.filter(function (r) { return r.x.who === w && !old(r); });
+      return l.length ? '<h3>' + esc(nameOf(w)) + ' <small>' + l.length + '개</small></h3>' + rows(l) : '';
+    }).join('') + (gone.length ? foldBtn('gone', '지난 것 ' + gone.length + '개') + (ui.gone ? rows(gone, true) : '') : '');
+  }
   function bulkPane(kind) {
     var K = KIND[kind], list = state[kind];
-    return '<div class="cols wide-left"><section class="panel"><h2>한꺼번에 넣기</h2><p id="bh">한 줄에 하나씩 써요. <b>' + K.cols + '</b><br>' + K.help + ' 엑셀이나 구글 시트에서 복사해 붙여도 돼요.</p><textarea id="bulk" rows="8" aria-label="' + K.word + ' 한꺼번에 넣기" aria-describedby="bh" data-draft="bulk:' + kind + '" autocapitalize="off" autocorrect="off" spellcheck="false">' + esc(draft('bulk:' + kind, '')) + '</textarea>' +
+    return '<div class="cols wide-left"><section class="panel"><h2>한꺼번에 넣기</h2><p id="bh">한 줄에 하나씩 써요. <b>' + K.cols + '</b></p>' + foldBtn('help', '쓰는 법') + (ui.help ? '<p>' + K.help + ' 엑셀이나 구글 시트에서 복사해 붙여도 돼요.</p>' : '') + '<textarea id="bulk" rows="' + (draft('bulk:' + kind, '') ? 8 : 4) + '" aria-label="' + K.word + ' 한꺼번에 넣기" aria-describedby="bh" data-draft="bulk:' + kind + '" autocapitalize="off" autocorrect="off" spellcheck="false">' + esc(draft('bulk:' + kind, '')) + '</textarea>' +
       '<div class="row">' + btn('bulk-load', '현재 목록 불러오기', { a: kind, off: !list.length }) + btn('bulk-ex', '예시 넣기', { a: kind }) + btn('bulk-pv', '미리보기', { a: kind, cls: 'main' }) + '</div><div id="pv">' + (ui.pv ? previewHtml(kind) : '') + '</div></section>' +
-      '<section class="panel"><h2>지금 ' + K.word + ' <small>' + list.length + '개</small></h2>' + (state.prev[kind] ? '<div class="row">' + btn('bulk-undo', '방금 바꾼 것 되돌리기', { a: kind }) + '</div>' : '') + (list.length ? '<ul class="items">' + list.map(function (m, i) { return '<li><span class="what">' + K.text(m) + '</span>' + btn('del', '삭제', { a: kind, b: i, attr: ' aria-label="' + esc(m.title) + ' 삭제"' }) + '</li>'; }).join('') + '</ul>' : '<p>아직 없어요. 왼쪽 칸에 써 넣거나 "예시 넣기"로 시작해 보세요.</p>') + '</section></div>';
+      '<section class="panel"><h2>지금 ' + K.word + ' <small>' + list.length + '개</small></h2>' + (state.prev[kind] ? '<div class="row">' + btn('bulk-undo', '방금 바꾼 것 되돌리기', { a: kind }) + '</div>' : '') + (list.length ? grouped(kind) : '<p>아직 없어요. 왼쪽 칸에 써 넣거나 "예시 넣기"로 시작해 보세요.</p>') + '</section></div>';
   }
   function previewHtml(kind) {
     var K = KIND[kind], good = ui.pv.filter(function (r) { return r.item; }), bad = ui.pv.length - good.length, fresh = good.filter(function (r) { return !r.dup; }).length;
