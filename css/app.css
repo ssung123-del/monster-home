@@ -230,15 +230,15 @@ label { display: block; margin: 10px 0 4px; font-weight: 700; }
 /* 새해 장식 */
 .ny { position: absolute; display: block; background-repeat: no-repeat; image-rendering: -webkit-optimize-contrast; image-rendering: pixelated; }
 .ny-flags { left: 0; right: 0; top: 0; height: 36px; background-image: url(../img/flags.png); background-size: 160px 36px; background-repeat: repeat-x; }
-.ny-scroll { left: 6px; top: 36px; width: 100px; height: 152px; background-image: url(../img/newyear.png); background-size: 100px 152px; }
+.ny-scroll { left: 2px; top: 40px; width: 112px; height: 132px; background-image: url(../img/newyear.png?2); background-size: 112px 132px; }
 .ny-pouch { display: none; width: 52px; height: 88px; background-image: url(../img/pouch.png); background-size: 52px 88px; animation: throb 2.4s steps(2) infinite; }
-.big .ny-flags { display: none; } .big .ny-scroll { left: auto; right: 8px; top: 64px; width: 156px; height: 84px; background-image: url(../img/newyear-wide.png); background-size: 156px 84px; } .big .ny-pouch { display: block; right: 10px; top: 156px; }
+.big .ny-flags { display: none; } .big .ny-scroll { left: auto; right: 8px; top: 64px; width: 156px; height: 84px; background-image: url(../img/newyear-wide.png?2); background-size: 156px 84px; } .big .ny-pouch { display: block; right: 10px; top: 156px; }
 .night .ny { filter: brightness(.82); }
 
 @media (min-width: 901px) and (min-height: 730px) { .kidroom .wall { min-height: 300px; } .kidroom .stand { bottom: 12px; } }
 @media (max-width: 900px) { .kidroom .ny-scroll { top: auto; bottom: 64px; } .big .ny-scroll { top: 88px; } .big .ny-pouch { display: none; } .two { grid-template-columns: 280px 1fr; } .list .missions { grid-template-columns: 1fr; } .notes { grid-template-columns: 1fr 1fr; } .kidroom .wall { min-height: 440px; padding: 76px 12px 220px; background-size: 0 0, 0 0, 100% 16px, 128px 128px; } .kidroom .stand { left: 0; right: 0; width: auto; } .night .kidroom .wall { background-size: 540px 540px, 0 0, 100% 16px, 100% 100%, 128px 128px; background-position: 50% 100%, 0 0, 0 0, 0 0, 0 0; } }
 @media (max-width: 699px) {
-  .kidroom .ny-scroll { left: 14px; top: 34px; bottom: auto; } .big .ny-scroll { top: 60px; } .big .ny-pouch { display: none; }
+  .kidroom .ny-scroll { left: 8px; top: 34px; bottom: auto; } .big .ny-scroll { top: 60px; } .big .ny-pouch { display: none; }
   #app { padding: 8px; }
   .sky { grid-template-columns: 1fr auto; grid-gap: 10px; padding: 0 4px 8px; } .goal { grid-column: 1 / 3; grid-row: 2; }
   .house { margin: 0 6px; } .rooms, .cols, .wide-left, .two { grid-template-columns: 1fr; }

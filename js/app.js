@@ -183,8 +183,8 @@
   /* 아이 방에서 몬스터를 누르면 폴짝 뛰며 다음 말을 한다 */
   ACT.poke = function () { var p = LIFE[ui.kid]; ui.say = null; p.turn++; p.talk = Date.now() + TALK_MS; speak(ui.kid); hop(ui.kid); };
 
-  /* 새해 장식(tools/newyear.py). 1월이 지나면 저절로 사라진다 */
-  function festive() { return today >= '2026-12-31' && today <= '2027-01-31' ? '<span class="ny ny-flags" aria-hidden="true"></span><span class="ny ny-scroll" aria-hidden="true"></span><span class="ny ny-pouch" aria-hidden="true"></span>' : ''; }
+  /* 새해 장식(tools/newyear.py). 설날(2월 7일)이 지나면 저절로 사라진다 */
+  function festive() { return today >= '2026-12-31' && today <= '2027-02-07' ? '<span class="ny ny-flags" aria-hidden="true"></span><span class="ny ny-scroll" aria-hidden="true"></span><span class="ny ny-pouch" aria-hidden="true"></span>' : ''; }
 
   /* ---------------- 1. 홈 ---------------- */
   function kidCard(kid) {
