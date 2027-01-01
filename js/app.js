@@ -148,11 +148,12 @@
     return '<span class="walk' + (asleep() ? ' sleep' : '') + '" id="walk-' + kid + '" style="transform:translateX(' + p.x + 'px)">' + foot(cells(id, m.stage), scale, '<span class="face' + (p.flip ? ' flip' : '') + '">' + monster(id, m, scale) + '</span>') + (asleep() ? '<span class="zz" aria-hidden="true"><i>z</i><i>z</i></span>' : '') + '</span>';
   }
   function hop(kid) { var w = el('walk-' + kid); if (!w || still()) { return; } w.classList.remove('hop'); void w.offsetWidth; w.classList.add('hop'); setTimeout(function () { w.classList.remove('hop'); }, 600); }
-  function speak(kid) { var b = el('say-' + kid); if (b) { b.textContent = speech(kid); b.removeAttribute('role'); } }
+  function speak(kid) { var b = el('say-' + kid); if (b) { b.classList.remove('shout'); b.textContent = speech(kid); b.removeAttribute('role'); } }
   function wander(kid) {
     var w = el('walk-' + kid), p = LIFE[kid], room, to, n, r = Math.random();
     if (!w || still()) { return; }
-    if (r < 0.15) { hop(kid); return; }
+    if (r < 0.12) { hop(kid); return; }
+    if (r > 0.75) { unleash(kid, true); return; } /* 혼자 노는 작은 장난 */
     room = Math.max(16, Math.floor((w.offsetWidth - w.firstChild.offsetWidth) / 2 / 8) * 8);
     to = Math.round((p.x > 0 ? -1 : p.x < 0 ? 1 : Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.6) * room / 8) * 8; n = Math.abs(to - p.x) / 8;
     if (r < 0.3 || n < 1) { p.flip = !p.flip; } else { p.flip = to < p.x; }
@@ -167,6 +168,7 @@
     var now = Date.now();
     if (PARENT || document.hidden || ui.modal || (ui.view !== 'home' && ui.view !== 'kid')) { return; }
     if (ui.view === 'kid') {
+      powerTick();
       if (ui.say !== heard) { heard = ui.say; heardAt = now; }
       if (ui.say && now - heardAt > 8000) { ui.say = heard = null; LIFE[ui.kid].talk = now + TALK_MS; speak(ui.kid); }
     }
@@ -181,7 +183,7 @@
     });
   }
   /* 아이 방에서 몬스터를 누르면 폴짝 뛰며 다음 말을 한다 */
-  ACT.poke = function () { var p = LIFE[ui.kid]; ui.say = null; p.turn++; p.talk = Date.now() + TALK_MS; speak(ui.kid); hop(ui.kid); };
+  ACT.poke = function () { var p = LIFE[ui.kid]; if (Date.now() < (p.busy || 0)) { return; } ui.say = null; p.turn++; p.talk = Date.now() + TALK_MS; speak(ui.kid); hop(ui.kid); };
 
   /* 새해 장식(tools/newyear.py). 설날(2월 7일)이 지나면 저절로 사라진다 */
   function festive() { return today >= '2026-12-31' && today <= '2027-02-07' ? '<span class="ny ny-flags" aria-hidden="true"></span><span class="ny ny-scroll" aria-hidden="true"></span><span class="ny ny-pouch" aria-hidden="true"></span>' : ''; }
@@ -200,7 +202,7 @@
     if (k.naming) { alertText = '이름을 지어 주세요'; }
     else if (Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { alertText = '두근두근, 변하려고 해요'; }
     else if (R.eggReady(k)) { alertText = '알이 깨어나려고 해요'; }
-    return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '">' + festive() + '<span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand' + (alertText ? ' throb' : '') + '">' + alive(kid, m, scale) + '</span>' +
+    return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '">' + festive() + '<span class="sign">' + esc(nameOf(kid)) + '</span><canvas class="pw" id="pw-' + kid + '" aria-hidden="true"></canvas><span class="stand' + (alertText ? ' throb' : '') + '">' + alive(kid, m, scale) + '</span>' +
       '<span class="card"><b>' + esc(nick(k.partner, m)) + '</b>' + (total ? '<span class="pips" aria-hidden="true">' + pips + '</span><span class="count">' + total + '개 중 ' + done + '개</span>' : '') + '<span class="next">' + line + '</span>' + (alertText ? '<span class="alert">' + alertText + '</span>' : '') + '</span><span class="say" id="say-' + kid + '">' + esc(speech(kid)) + '</span></span></button>';
   }
   VIEWS.home = function () {
@@ -272,12 +274,33 @@
     else if (st.need && st.done >= st.need) { msg = '오늘은 성공! 남은 것도 할 수 있으면 해 봐요.'; }
     else if (st.need) { msg = (st.need - st.done) + '개만 더 하면 오늘은 성공이에요.'; }
     else { msg = '기한이 넉넉한 미션이에요. 할 수 있을 때 해 봐요.'; }
-    return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '">' + festive() + '<p class="bubble" id="say-' + kid + '"' + (ui.say ? ' role="status"' : '') + '>' + esc(ui.say || speech(kid)) + '</p><button type="button" class="stand poke" data-act="poke" aria-label="' + esc(nick(k.partner, m)) + ' 쓰다듬기">' + alive(kid, m, s) + '</button></div>' +
+    return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '">' + festive() + '<p class="bubble" id="say-' + kid + '"' + (ui.say ? ' role="status"' : '') + '>' + esc(ui.say || speech(kid)) + '</p><canvas class="pw" id="pw-' + kid + '" aria-hidden="true"></canvas><button type="button" class="stand poke" data-act="poke" aria-label="' + esc(nick(k.partner, m)) + ' 쓰다듬기">' + alive(kid, m, s) + '</button>' + powerBtn(kid) + '</div>' +
       '<div class="panel"><h2>' + esc(nick(k.partner, m)) + (m.name ? ' <small>' + species(k.partner).stages[m.stage - 1].name + '</small>' : '') + '</h2>' +
       (pr.next === null ? '<p>황금 테두리까지 다 자랐어요. 확인 ' + m.count + '번!</p>' : bar(pr.ratio, 0, '확인 ' + m.count + '번') + '<p>확인 <b>' + pr.left + '번</b> 더 받으면 ' + (m.stage === 3 ? '황금 테두리가 생겨요' : '진화해요') + '</p>') + '</div>' +
       shardBox(kid) + (ev.length ? '<div class="panel"><h2>온 가족 일정</h2>' + eventList(ev) + '</div>' : '') + '</section>' +
       '<section class="right-col"><div class="panel list"><h2>오늘 할 일' + (st.total ? ' <small>' + st.total + '개 중 ' + st.done + '개</small>' : '') + '</h2><p class="msg">' + msg + '</p>' + slots + '</div></section></main>';
   };
+  /* 필살기: 기를 모았다가 터뜨린다. 단계만큼 이어서 터진다(js/power.js). mini는 혼자 노는 작은 장난 */
+  function unleash(kid, mini) {
+    var k = state.kids[kid], id = k.partner, m = k.monsters[id], c = el('pw-' + kid), w = el('walk-' + kid), p = LIFE[kid], now = Date.now(), box, a, b;
+    if (!c || !w || now < (p.busy || 0) || (mini && still())) { return; }
+    box = c.parentNode; a = c.getBoundingClientRect(); b = w.querySelector('.face').getBoundingClientRect();
+    p.busy = now + Power.length(m.stage, mini) + 200; p.act = p.busy + 2000;
+    function pose(cls) { w.classList.remove('hop', 'going', 'pw-charge', 'pw-slam', 'pw-spin', 'pw-rays', 'pw-rise'); void w.offsetWidth; if (cls) { w.classList.add(cls); } }
+    c.width = Math.ceil(a.width / 4); c.height = Math.ceil(a.height / 4); 
+    function shout(t, cls) { var q = el('say-' + kid); if (q) { q.textContent = t; q.classList[cls ? 'add' : 'remove']('shout'); } }
+    if (!mini) { ui.say = heard = null; p.talk = p.busy + 2500; if (still()) { shout(Power.nameOf(id, m.stage) + '!', true); return; } pose('pw-charge'); shout('흐으읍...'); }
+    Power.play(c, { id: id, stage: m.stage, gold: m.gold, mini: mini, x: (b.left - a.left + b.width / 2) / 4, y: (b.top - a.top + b.height / 2) / 4, r: b.width / 8, floor: (b.bottom - a.top) / 4 - 2,
+      onWave: function (n, end) { pose('pw-' + Power.move(id)); if (!mini && n === 1) { shout(Power.nameOf(id, m.stage) + '!', true); } if (!mini && m.stage > 1 && end) { box.classList.remove('quake'); void box.offsetWidth; box.classList.add('quake'); } }, onEnd: function () { pose(''); box.classList.remove('quake'); } });
+  }
+  function powerLabel(kid) { var n = Power.rest(drafts['pw:' + kid], Date.now()); return n ? n + '분 뒤에 또!' : '필살기!'; }
+  function powerBtn(kid) { return btn('power', powerLabel(kid), { a: kid, cls: 'main pw-go', off: !!Power.rest(drafts['pw:' + kid], Date.now()) }); }
+  ACT.power = function (kid) {
+    var now = Date.now();
+    if (Power.rest(drafts['pw:' + kid], now) || now < (LIFE[kid].busy || 0)) { return; }
+    unleash(kid); saveDraft('pw:' + kid, now); powerTick();
+  };
+  function powerTick() { var b = app.querySelector('.pw-go'), t; if (b) { t = powerLabel(ui.kid); if (b.textContent !== t) { b.textContent = t; b.disabled = t !== '필살기!'; } } }
   ACT.check = function (key) {
     var kid = ui.kid, k = state.kids[kid], rec = R.getRec(state, kid, today), lines, on;
     if (!R.toggle(state, kid, today, key)) { return; }

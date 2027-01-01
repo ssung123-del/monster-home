@@ -227,6 +227,18 @@ label { display: block; margin: 10px 0 4px; font-weight: 700; }
 .btn.fold { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: 12px 0 0; padding: 4px 0; text-align: left; background: none; border: 0; border-top: 2px solid #d8cfb4; box-shadow: none; } .night .btn.fold { background: none; border-top-color: #4b579c; box-shadow: none; } .fold-go { font-size: 16px; text-decoration: underline; } .fold + textarea, .fold + p + textarea { margin-top: 8px; }
 .slim { margin-bottom: 8px; } .slim li { padding: 2px 0; } .slim .what b, .slim .what span { display: inline; } .slim .what b { margin-right: 6px; } .slim .what span { color: var(--soft); } .slim .btn { min-height: 44px; padding: 2px 10px; font-size: 16px; }
 
+/* 필살기 동작 */
+.pw { position: absolute; z-index: 1; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; image-rendering: -webkit-optimize-contrast; image-rendering: pixelated; }
+.big .pw-go { position: absolute; z-index: 2; left: 8px; bottom: 8px; min-height: 44px; padding: 2px 10px; }
+.stand .pw-charge svg { animation: charge .2s steps(2) infinite; } .stand .pw-slam svg { animation: slam .6s steps(8); } .stand .pw-spin svg { animation: whirl .6s steps(1); } .stand .pw-rays svg { animation: rays .6s steps(6); } .stand .pw-rise svg { animation: rise .7s steps(8); } .quake { animation: quake .5s steps(5); }
+.bubble.shout:after, .say.shout:after { background: var(--yellow); } .bubble.shout { background: var(--yellow); font-size: 24px; line-height: 32px; } .big .pw-go[disabled] { font-size: 16px; }
+@keyframes charge { 0%, 100% { transform: translateX(-4px); } 50% { transform: translateX(4px); } }
+@keyframes slam { 0% { transform: scale(1.15, .8); } 35% { transform: translateY(-48px); } 60% { transform: translateY(8px) scale(1.15, .85); } 100% { transform: translateY(0); } }
+@keyframes whirl { 0%, 40%, 80% { transform: translateY(-16px) scaleX(-1); } 20%, 60% { transform: translateY(-24px) scaleX(1); } 100% { transform: translateY(0); } }
+@keyframes rays { 0% { transform: scale(.85, 1.1); } 30% { transform: translateY(-12px) scale(1.2); } 100% { transform: scale(1); } }
+@keyframes rise { 0% { transform: translateY(8px); } 50% { transform: translateY(-40px); } 100% { transform: translateY(0); } }
+@keyframes quake { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-8px, 4px); } 40% { transform: translate(8px, -4px); } 60% { transform: translate(-4px, 4px); } 80% { transform: translate(4px, 0); } }
+
 /* 새해 장식 */
 .ny { position: absolute; display: block; background-repeat: no-repeat; image-rendering: -webkit-optimize-contrast; image-rendering: pixelated; }
 .ny-flags { left: 0; right: 0; top: 0; height: 36px; background-image: url(../img/flags.png); background-size: 160px 36px; background-repeat: repeat-x; }
