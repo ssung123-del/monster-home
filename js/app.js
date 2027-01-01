@@ -117,7 +117,7 @@
   var VIEWS = {}, AFTER = {}, ACT = {};
 
   /* ---------------- 살아 있는 몬스터: 걷고, 뛰고, 두리번거리고, 말한다 ---------------- */
-  var LIFE = { k1: { x: 0, flip: false, turn: 0, act: 0, talk: 0 }, k2: { x: 0, flip: false, turn: 1, act: 0, talk: 0 } }, heard = null, heardAt = 0, TALK_MS = 10000;
+  var SHOW_MS = 300000, LIFE = { k1: { x: 0, flip: false, turn: 0, act: 0, talk: 0 }, k2: { x: 0, flip: false, turn: 1, act: 0, talk: 0 } }, heard = null, heardAt = 0, TALK_MS = 10000;
   function hhmm() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function asleep() { return Talk.part(hhmm()) === '잠'; }
   function mins(t) { return +t.slice(0, 2) * 60 + +t.slice(3); }
@@ -179,6 +179,9 @@
       if (key !== p.msg) { if (key && p.msg !== undefined) { p.turn = 0; p.talk = now + TALK_MS * 2; ui.say = null; speak(kid); hop(kid); } p.msg = key; }
       if (!p.talk || p.talk > now + 60000) { /* 처음이거나 기기의 시계가 바뀌었다 */ p.talk = now + TALK_MS + i * TALK_MS / 2; p.act = now + 2000 + i * 2500; }
       if (now >= p.talk && !ui.say) { p.turn++; p.talk = now + TALK_MS; speak(kid); }
+      /* 홈에서는 5분마다 혼자 필살기를 보여 준다. 두 아이는 2분 반씩 엇갈린다. 자는 밤에는 쉰다 */
+      if (!p.show || p.show > now + SHOW_MS) { p.show = now + SHOW_MS / 5 + i * SHOW_MS / 2; }
+      if (ui.view === 'home' && now >= p.show && now >= (p.busy || 0)) { p.show = now + SHOW_MS; if (!asleep()) { unleash(kid); return; } }
       if (now >= p.act) { p.act = now + 4000 + Math.random() * 5000; if (!asleep()) { wander(kid); } }
     });
   }
@@ -289,10 +292,12 @@
     function pose(cls) { w.classList.remove('hop', 'going', 'pw-charge', 'pw-slam', 'pw-spin', 'pw-rays', 'pw-rise'); void w.offsetWidth; if (cls) { w.classList.add(cls); } }
     c.width = Math.ceil(a.width / 4); c.height = Math.ceil(a.height / 4); 
     function shout(t, cls) { var q = el('say-' + kid); if (q) { q.textContent = t; q.classList[cls ? 'add' : 'remove']('shout'); } }
-    if (!mini) { ui.say = heard = null; p.talk = p.busy + 2500; if (still()) { shout(Power.nameOf(id, m.stage) + '!', true); return; } pose('pw-charge'); shout('흐으읍...'); }
+    if (!mini) { ui.say = heard = null; p.full = p.busy; p.talk = p.busy + 2500; if (still()) { shout(Power.nameOf(id, m.stage) + '!', true); return; } pose('pw-charge'); shout('흐으읍...'); }
     Power.play(c, { id: id, stage: m.stage, gold: m.gold, mini: mini, x: (b.left - a.left + b.width / 2) / 4, y: (b.top - a.top + b.height / 2) / 4, r: b.width / 8, floor: (b.bottom - a.top) / 4 - 2,
       onWave: function (n, end) { pose('pw-' + Power.move(id)); if (!mini && n === 1) { shout(Power.nameOf(id, m.stage) + '!', true); } if (!mini && m.stage > 1 && end) { box.classList.remove('quake'); void box.offsetWidth; box.classList.add('quake'); } }, onEnd: function () { pose(''); box.classList.remove('quake'); } });
   }
+  /* 필살기를 쓰는 동안에는 화면을 새로 그리지 않는다 */
+  function performing() { var now = Date.now(); return R.KIDS.some(function (kid) { var f = LIFE[kid].full || 0; return now < f && f < now + 10000; }); }
   function powerLabel(kid) { var n = Power.rest(drafts['pw:' + kid], Date.now()); return n ? n + '분 뒤에 또!' : '필살기!'; }
   function powerBtn(kid) { return btn('power', powerLabel(kid), { a: kid, cls: 'main pw-go', off: !!Power.rest(drafts['pw:' + kid], Date.now()) }); }
   ACT.power = function (kid) {
@@ -523,7 +528,7 @@
     }
     return '<div class="panel"><h2>기기 함께 쓰기</h2><p id="sync-line" role="status">' + syncLine() + '</p><div class="row">' + btn('sync', '지금 맞추기', { cls: 'main' }) + btn('unlink', '연결 끊기') + '</div></div>';
   }
-  function safe() { return !ui.modal && ['home', 'choose', 'kid', 'book', 'admin'].indexOf(ui.view) >= 0 && Date.now() - last > 700; }
+  function safe() { return !ui.modal && !performing() && ['home', 'choose', 'kid', 'book', 'admin'].indexOf(ui.view) >= 0 && Date.now() - last > 700; }
   /* 새로 고침: 시트와 바로 맞추고, 새 판이 올라왔으면 새로 연다 */
   var asked = false;
   function refreshBtn() { return btn('refresh', asked ? '맞추는 중' : '새로 고침', { off: asked }); }
@@ -668,7 +673,7 @@
     if (!document.hidden && Math.abs(Date.now() - lastBuild) > FRESH_MS) { fresh(); }
     if (!PARENT && Date.now() - last > IDLE_MS && ui.view !== 'home') { last = Date.now(); go('home'); return; }
     if (changed && ['evo', 'egg', 'name', 'pin'].indexOf(ui.view) < 0) { if (ui.modal) { closeModal(); } render(); }
-    else if (tapping !== true && !ui.modal && ui.view === 'home' && shownMinute !== clockText(new Date())) { render(); }
+    else if (tapping !== true && !ui.modal && ui.view === 'home' && !performing() && shownMinute !== clockText(new Date())) { render(); }
   }
   /* 새 판이 올라왔으면 새로 연다: 앱을 열 때, 다시 볼 때, 켜 둔 동안 10분마다, 새로 고침을 누를 때.
      홈 화면 앱은 옛 화면을 기억해 두고 쓰므로 주소에 판 번호를 붙여 새 화면을 받는다 */
