@@ -134,7 +134,7 @@
     return soon || mission || event;
   }
   function speech(kid) {
-    if (!(LIFE[kid].line && Date.now() < LIFE[kid].line.until) && LIFE[kid].turn % 2 === 0 && presents(kid).length) { return '자고 일어났더니 선물이 와 있어!'; }
+    if (!(LIFE[kid].line && Date.now() < LIFE[kid].line.until) && LIFE[kid].turn % 2 === 0 && presents(kid).length) { return hhmm() < '12:00' ? '자고 일어났더니 선물이 와 있어!' : '어? 선물이 와 있어!'; }
     var rec = R.getRec(state, kid, today), now = hhmm(), next = '', soon = null, i, x, left, l;
     if (LIFE[kid].line && Date.now() < LIFE[kid].line.until) { return LIFE[kid].line.text; }
     for (i = 0; i < rec.list.length; i++) {
@@ -395,7 +395,7 @@
   /* ---- 아침에 오는 것: 어제 한 만큼의 선물 상자(날마다)와 쿠폰 선물(한 주에 한 번) ---- */
   var MORNING = '05:00', BOX_FROM = '2027-01-01'; /* 이날 한 일부터 상자가 온다 */
   function boxDay() { return R.addDays(today, -1); }
-  function newGift(kid) { return (state.kids[kid].coupons || []).filter(function (c) { return !c.o; })[0]; }
+  function newGift(kid) { return (state.kids[kid].coupons || []).filter(function (c) { return !c.o && (c.d < today || (c.d === today && hhmm() >= MORNING)); })[0]; }
   function boxOpen(kid) { var d = boxDay(), r = R.getRec(state, kid, d); return d >= BOX_FROM && !!r && !r.box && hhmm() >= MORNING && R.boxTier(state, kid, d) > 0; }
   function presents(kid) { var l = []; if (state.kids[kid].partner) { if (boxOpen(kid)) { l.push('box'); } if (newGift(kid)) { l.push('gift'); } } return l; }
   /* 아침 5시와 낮 12시 사이에 배달한다. */
@@ -423,13 +423,14 @@
   VIEWS.box = function () {
     var b = ui.got, x = b && Deco.item(b.i), n = b ? b.t : R.boxTier(state, ui.kid, boxDay()), s = narrow() ? 12 : 16;
     if (!b) { return '<div class="stage night"><h1>' + Deco.TIERS[n] + '가 와 있어요!</h1><button type="button" class="egg chest throb" data-act="unbox" aria-label="상자 열기">' + pix(Deco.chest(n), s) + '</button><p>상자를 눌러 보세요</p>' + btn('kid', '나중에 할래요', { a: ui.kid }) + '</div>'; }
-    return '<div class="stage night"><h1>' + (x ? x.name + (x.gold ? '! 금 상자에만 있는 거예요' : '!') : '꾸미기를 모두 모았어요!') + '</h1><div class="hero hop chest plate">' + pix(x ? Deco.picture(x) : Deco.chest(n, true), s) + '</div><p>' + (n > 1 ? '몬스터들과 간식 파티도 열려요' : '방에 가서 꾸며 봐요') + '</p>' + (x ? btn('box-on', x.slot === 't' ? '방에 놓기' : '바로 해 보기', { cls: 'main' }) : '') + btn('box-ok', x ? '나중에 꾸밀래요' : '좋아요', { cls: x ? '' : 'main' }) + '</div>';
+    return '<div class="stage night"><h1>' + (x ? x.name + (x.gold ? '! 금 상자에만 있는 거예요' : '!') : n > 1 ? '간식이 가득! 간식 파티예요' : '맛있는 간식이에요!') + '</h1><div class="hero hop chest plate">' + (x ? pix(Deco.picture(x), s) : pix(n > 1 ? Fun.CAKE.art : treat().art, s / 2)) + '</div><p>' + (!x ? '몬스터들이 기다리고 있어요' : n > 1 ? '몬스터들과 간식 파티도 열려요' : '방에 가서 꾸며 봐요') + '</p>' + (x ? btn('box-on', x.slot === 't' ? '방에 놓기' : '바로 해 보기', { cls: 'main' }) : '') + btn('box-ok', x ? '나중에 꾸밀래요' : '같이 먹자!', { cls: x ? '' : 'main' }) + '</div>';
   };
+  function treat() { return Fun.SNACKS[R.weekday(today) % Fun.SNACKS.length]; }
   ACT.unbox = function () { var b = ui.got || !boxOpen(ui.kid) ? null : R.openBox(state, ui.kid, boxDay(), Deco.pool(), Math.random); if (!b) { openKid(ui.kid); return; } ui.got = b; save(); render(); };
   function boxDone(on) {
     var b = ui.got, kid = ui.kid, x = Deco.item(b.i);
     if (on && x && (x.slot === 't' ? R.wearing(state.kids[kid]).t.indexOf(x.id) < 0 : true)) { R.putOn(state.kids[kid], x.slot, x.id); save(); }
-    openKid(kid, on ? (x.slot === 't' ? '우아, 내 방이 멋져졌어!' : '어때? 잘 어울려?') : '고마워! 어제도 멋졌어.'); if (b.t > 1) { party(kid); }
+    openKid(kid, on ? (x.slot === 't' ? '우아, 내 방이 멋져졌어!' : '어때? 잘 어울려?') : '고마워! 어제도 멋졌어.'); if (b.t > 1) { party(kid); } else if (!x) { feed(kid, treat(), false); }
   }
   ACT['box-on'] = function () { if (ui.got) { boxDone(true); } };
   ACT['box-ok'] = function () { if (ui.got) { boxDone(false); } };
@@ -448,12 +449,15 @@
   }
   ACT.gift = function (kid) { if (newGift(kid)) { go('gift', { kid: kid }); } };
   VIEWS.gift = function () {
-    var s = narrow() ? 12 : 16;
-    if (!ui.got) { return '<div class="stage night"><h1>자고 일어났더니 선물이 와 있어요!</h1><button type="button" class="egg chest throb" data-act="ungift" aria-label="선물 열기">' + pix(Deco.GIFT, s) + '</button><p>선물을 눌러 보세요</p>' + btn('kid', '나중에 할래요', { a: ui.kid }) + '</div>'; }
-    return '<div class="stage night"><h1>쿠폰이 나왔어요!</h1><div class="ticket hop"><small>' + esc(nameOf(ui.kid)) + '의 쿠폰</small><b>' + esc(ui.got) + '</b></div><p>쓰고 싶을 때 엄마 아빠에게 말해요. 꾸미기 화면에 모아 둘게요.</p>' + btn('gift-ok', '신난다!', { cls: 'main' }) + '</div>';
+    var s = narrow() ? 12 : 16, x, note;
+    if (!ui.got) { return '<div class="stage night"><h1>' + (hhmm() < '12:00' ? '자고 일어났더니 선물이 와 있어요!' : '깜짝 선물이 왔어요!') + '</h1><button type="button" class="egg chest throb" data-act="ungift" aria-label="선물 열기">' + pix(Deco.GIFT, s) + '</button><p>선물을 눌러 보세요</p>' + btn('kid', '나중에 할래요', { a: ui.kid }) + '</div>'; }
+    x = ui.got.i && Deco.item(ui.got.i); note = ui.got.p ? '엄마 아빠가 보낸 선물이에요. ' : '';
+    if (x) { return '<div class="stage night"><h1>' + x.name + '!</h1><div class="hero hop chest plate">' + pix(Deco.picture(x), s) + '</div><p>' + note + '꾸미기 화면에서 언제든 꾸밀 수 있어요.</p>' + btn('gift-on', x.slot === 't' ? '방에 놓기' : '바로 해 보기', { cls: 'main' }) + btn('gift-ok', '나중에 꾸밀래요') + '</div>'; }
+    return '<div class="stage night"><h1>쿠폰이 나왔어요!</h1><div class="ticket hop"><small>' + esc(nameOf(ui.kid)) + '의 쿠폰</small><b>' + esc(ui.got.t) + '</b></div><p>' + note + '쓰고 싶을 때 엄마 아빠에게 말해요. 꾸미기 화면에 모아 둘게요.</p>' + btn('gift-ok', '신난다!', { cls: 'main' }) + '</div>';
   };
-  ACT.ungift = function () { var c = newGift(ui.kid); if (ui.got || !c) { openKid(ui.kid); return; } c.o = true; ui.got = c.t; save(); render(); };
-  ACT['gift-ok'] = function () { openKid(ui.kid, '산타가 다녀갔나 봐!'); hopAll(ui.kid); };
+  ACT.ungift = function () { var c = ui.got ? null : newGift(ui.kid); if (!c) { openKid(ui.kid); return; } ui.got = R.takeGift(state, ui.kid, R.giftKey(c), today); save(); render(); };
+  ACT['gift-on'] = function () { var x = ui.got && Deco.item(ui.got.i); if (x) { R.putOn(state.kids[ui.kid], x.slot, x.id); save(); } openKid(ui.kid, '어때? 멋지지?'); hopAll(ui.kid); };
+  ACT['gift-ok'] = function () { openKid(ui.kid, ui.got && ui.got.p ? '고맙다고 꼭 말하자!' : '산타가 다녀갔나 봐!'); hopAll(ui.kid); };
 
   /* ---- 꾸미기 방 ---- */
   VIEWS.deco = function () {
@@ -486,7 +490,7 @@
     if (k.naming) { alertText = '이름을 지어 주세요'; }
     else if (Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { alertText = '두근두근, 변하려고 해요'; }
     else if (R.eggReady(k)) { alertText = '알이 깨어나려고 해요'; }
-    if (!alertText && presents(kid).length) { note = '아침 선물 도착!'; }
+    if (!alertText && presents(kid).length) { note = hhmm() < '12:00' ? '아침 선물 도착!' : '선물 도착!'; }
     return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '" id="room-' + kid + '">' + festive() + pane(kid) + '<span class="sign">' + esc(nameOf(kid)) + '</span>' + things(kid) + crowd(kid, alertText) +
       '<span class="card"><b>' + esc(nick(k.partner, m)) + '</b>' + (total ? '<span class="pips" aria-hidden="true">' + pips + '</span><span class="count">' + total + '개 중 ' + done + '개</span>' : '') + '<span class="next">' + line + '</span>' + (alertText || note ? '<span class="alert">' + (alertText || note) + '</span>' : '') + '</span><span class="say' + (m.stage > 1 || R.wearing(k).h ? ' up' : '') + '" id="say-' + kid + '">' + esc(speech(kid)) + '</span></span></button>';
   }
@@ -671,7 +675,7 @@
     render();
   };
   /* ---------------- 7. 부모 화면 ---------------- */
-  var TABS = [['ok', '확인'], ['missions', '미션'], ['events', '일정'], ['talk', '한마디'], ['set', '설정']];
+  var TABS = [['ok', '확인'], ['missions', '미션'], ['events', '일정'], ['talk', '한마디'], ['gift', '선물'], ['set', '설정']];
   VIEWS.admin = function () {
     var n = R.waiting(state).length, tab = ui.tab || TABS[0][0];
     if (!PARENT) { return top('부모 앱과 연결하기') + '<main class="admin first">' + syncPanel() + '</main>'; } /* 아이 앱에는 연결 칸만 있다 */
@@ -703,18 +707,8 @@
         (mine.length ? '<ul class="asks">' + mine.map(askRow).join('') + '</ul>' : '<p class="empty">기다리는 일이 없어요.</p>') +
         (left.length ? '<h3>아직 안 한 일 <small>' + left.length + '개</small></h3><ul class="chips">' + left.map(function (x) { return '<li>' + esc(x.title) + (rec.redo[R.keyOf(x)] ? ' <em>다시 하는 중</em>' : '') + '</li>'; }).join('') + '</ul>' : '') +
         (oks.length ? foldBtn('ok-' + kid, '오늘 확인한 일 ' + oks.length + '개') + (!ui['ok-' + kid] ? '' : '<ul class="items">' + oks.map(function (x) { return '<li><span class="what">' + esc(x.title) + '</span>' + btn('cancel', '취소', { a: kid + '|' + today, b: R.keyOf(x), attr: ' aria-label="' + esc(x.title) + ' 확인 취소"' }) + '</li>'; }).join('') + '</ul>') : '') + '</section>';
-    }).join('') + '</div>' + couponAsk();
+    }).join('') + '</div>';
   };
-  /* 아이들이 받은 쿠폰. 들어주었으면 썼다고 표시한다 */
-  function couponAsk() {
-    var out = '', used = [];
-    R.KIDS.forEach(function (kid) { (state.kids[kid].coupons || []).forEach(function (c) {
-      var row = '<li><div class="what"><b>' + esc(c.t) + '</b><span>' + esc(nameOf(kid)) + ', ' + dateText(c.d) + (c.o ? '' : ', 아직 안 열었어요') + '</span></div>' + btn('coupon', c.u ? '되돌리기' : '썼어요', { a: kid, b: c.d, cls: c.u ? '' : 'main', attr: ' aria-label="' + esc(nameOf(kid)) + ' ' + esc(c.t) + (c.u ? ' 되돌리기"' : ' 썼어요"') }) + '</li>';
-      if (!c.u) { out += row; } else if (c.u >= R.addDays(today, -7)) { used.push(row); }
-    }); });
-    return out || used.length ? '<section class="panel"><h2>아이들 쿠폰</h2>' + (out ? '<p>약속을 들어준 뒤에 눌러 주세요.</p><ul class="items">' + out + '</ul>' : '<p class="empty">남은 쿠폰이 없어요.</p>') + (used.length ? foldBtn('used', '최근에 쓴 쿠폰 ' + used.length + '장') + (ui.used ? '<ul class="items">' + used.join('') + '</ul>' : '') : '') + '</section>' : '';
-  }
-  ACT.coupon = function (kid, d) { var c = (state.kids[kid].coupons || []).filter(function (x) { return x.d === d; })[0]; if (!c || quick()) { return; } c.u = c.u ? '' : today; save(); render(); toast(c.u ? '쓴 쿠폰으로 옮겼어요.' : '다시 쓸 수 있는 쿠폰이 됐어요.'); };
   /* 누르면 줄이 당겨 올라오므로, 두 번 누름이 다음 일까지 확인하지 않게 잠깐 쉰다 */
   function quick() { var t = Date.now(), q = t - lastOk < 450; if (!q) { lastOk = t; } return q; }
   function titleOf(p, key) { var i, l = R.getRec(state, p[0], p[1]).list; for (i = 0; i < l.length; i++) { if (R.keyOf(l[i]) === key) { return l[i].title; } } return ''; }
@@ -898,11 +892,71 @@
   };
   ACT['msg-del'] = function (a) { state.msgs = state.msgs.filter(function (m) { return Sync.canon(m) !== a; }); save(); render(); toast('지웠어요.'); };
 
+  /* ---- 선물: 직접 보내기, 오늘과 내일 아침, 쿠폰, 나오는 규칙 ---- */
+  function choose(act, list, cur) { return '<div class="seg">' + list.map(function (x) { return btn(act, x[1], { a: x[0], cls: String(x[0]) === String(cur) ? 'cur' : '', attr: ' aria-pressed="' + (String(x[0]) === String(cur)) + '"' }); }).join('') + '</div>'; }
+  function coupons(kid) { return state.kids[kid].coupons || []; }
+  function toWhom() { var w = draft('giftWho', 'both'); return w === 'both' ? R.KIDS : [w]; }
+  function kidGifts(kid) {
+    var r = R.getRec(state, kid, boxDay()), t = R.boxTier(state, kid, boxDay()), n = R.boxTier(state, kid, today), more = R.boxMore(state, kid, today), have = state.kids[kid].items || [], x, out;
+    x = r && r.box && Deco.item(r.box.i);
+    out = '<li><div class="what"><b>오늘 아침</b><span>' + (!r || !t || boxDay() < BOX_FROM ? '상자가 없어요' : Deco.TIERS[t] + (r.box ? ', ' + (x ? x.name + ' 나옴' : '간식 나옴') : ', 아직 안 열었어요')) + '</span></div></li>' +
+      '<li><div class="what"><b>내일 아침</b><span>' + (n ? '지금은 ' + Deco.TIERS[n] + (more ? ', ' + more + '개 더 하면 ' + Deco.TIERS[n + 1] : '') : '아직 한 일이 없어요') + '</span></div></li>';
+    coupons(kid).filter(function (c) { return c.p && !c.o; }).forEach(function (c) { out += '<li><div class="what"><b>보낸 선물: ' + esc(c.t) + '</b><span>' + (c.d > today ? '내일 아침 도착' : '도착함, 아직 안 열었어요') + '</span></div>' + btn('gift-drop', '거두기', { a: kid, b: R.giftKey(c), attr: ' aria-label="' + esc(c.t) + ' 거두기"' }) + '</li>'; });
+    return '<div class="panel"><h2>' + esc(nameOf(kid)) + ' <small>꾸미기 ' + Deco.ITEMS.length + '개 중 ' + have.length + '개</small></h2><ul class="items">' + out + '</ul>' + (have.length ? foldBtn('have-' + kid, '모은 꾸미기') + (ui['have-' + kid] ? '<ul class="chips">' + have.map(function (id) { var d = Deco.item(id); return d ? '<li>' + d.name + '</li>' : ''; }).join('') + '</ul>' : '') : '') + '</div>';
+  }
+  function couponAsk() {
+    var out = '', used = [];
+    R.KIDS.forEach(function (kid) { coupons(kid).forEach(function (c) {
+      var row = '<li><div class="what"><b>' + esc(c.t) + '</b><span>' + esc(nameOf(kid)) + ', ' + dateText(c.d) + (c.o ? '' : ', 아직 안 열었어요') + '</span></div>' + (c.o ? btn('coupon', c.u ? '되돌리기' : '썼어요', { a: kid, b: R.giftKey(c), cls: c.u ? '' : 'main', attr: ' aria-label="' + esc(nameOf(kid)) + ' ' + esc(c.t) + (c.u ? ' 되돌리기"' : ' 썼어요"') }) : '') + '</li>';
+      if (c.i || (c.p && !c.o)) { return; }
+      if (!c.u) { out += row; } else if (c.u >= R.addDays(today, -7)) { used.push(row); }
+    }); });
+    return '<div class="panel"><h2>아이들 쿠폰</h2>' + (out ? '<p>약속을 들어준 뒤에 눌러 주세요.</p><ul class="items">' + out + '</ul>' : '<p class="empty">남은 쿠폰이 없어요.</p>') + (used.length ? foldBtn('used', '최근에 쓴 쿠폰 ' + used.length + '장') + (ui.used ? '<ul class="items">' + used.join('') + '</ul>' : '') : '') + '</div>';
+  }
+  PANES.gift = function () {
+    var g = R.giftSet(state), what = draft('giftWhat', 'c'), list = R.couponList(state), id = draft('giftItem', ''), rate = R.RATES[g.rate], free;
+    free = Deco.ITEMS.filter(function (x) { return toWhom().every(function (kid) { return (state.kids[kid].items || []).indexOf(x.id) < 0 && !coupons(kid).some(function (c) { return c.i === x.id; }); }); });
+    return '<div class="cols"><section>' +
+      '<div class="panel"><h2>선물 보내기</h2><h3>누구에게</h3>' + seg('gift-who', ['k1', 'k2', 'both'], draft('giftWho', 'both')) + '<h3>무엇을</h3>' + choose('gift-what', [['c', '쿠폰'], ['i', '꾸미기']], what) +
+        (what === 'c' ? '<label for="gift-t">쿠폰에 쓸 말</label><input id="gift-t" type="text" maxlength="20" autocomplete="off" data-draft="giftT" placeholder="20자까지" value="' + esc(draft('giftT', '')) + '"><div class="row quick">' + list.map(function (t) { return btn('gift-fill', esc(t), { a: t }); }).join('') + '</div>'
+          : free.length ? '<ul class="wardrobe">' + free.map(function (x) { return '<li><button type="button" class="wear' + (x.id === id ? ' on' : '') + '" data-act="gift-item" data-a="' + x.id + '" aria-pressed="' + (x.id === id) + '"><span class="pic">' + pix(Deco.picture(x), 5) + '</span><b>' + x.name + '</b></button></li>'; }).join('') + '</ul>' : '<p class="empty">줄 수 있는 꾸미기가 없어요. 모두 모았어요.</p>') +
+        '<h3>언제</h3>' + choose('gift-when', [['m', '내일 아침'], ['n', '지금 바로']], draft('giftWhen', 'm')) + '<p class="err" id="gift-err" role="alert"></p>' + btn('gift-send', '보내기', { cls: 'main big' }) + '</div>' +
+      couponAsk() + '</section><section>' + R.KIDS.map(kidGifts).join('') +
+      '<div class="panel"><h2>상자 기준</h2><p>그날 한 일의 수로 다음 날 아침 상자가 정해져요. 할 일이 은 상자 기준보다 적은 날은 다 하면 은 상자예요.</p><div class="pair"><div>' + field('silver', '은 상자', g.silver, ' maxlength="2" inputmode="numeric"') + '</div><div>' + field('gold', '금 상자', g.gold, ' maxlength="2" inputmode="numeric"') + '</div></div><p class="err" id="tier-err" role="alert"></p>' + btn('save-tier', '기준 저장', { cls: 'main' }) + '</div>' +
+      '<div class="panel"><h2>꾸미기가 나오는 정도</h2>' + choose('gift-rate', [[0, '가끔'], [1, '보통'], [2, '자주'], [3, '매번']], g.rate) + '<p>나무 상자 ' + rate[0] + '%, 은 상자 ' + rate[1] + '%, 금 상자 ' + rate[2] + '%. 안 나온 날은 간식이 나와요. 첫 상자에서는 꼭 나오고, 한 번 나온 것은 다시 나오지 않아요.</p></div>' +
+      '<div class="panel"><h2>저절로 오는 쿠폰</h2>' + choose('gift-week', [[0, '안 줌'], [1, '주 1번'], [2, '주 2번']], g.week) + '<p>아이마다 아무 날 아침에나 와요. 전날 은 상자 이상을 받을 만큼 했을 때만 와요.</p><label for="coupons">쿠폰 목록, 한 줄에 하나씩</label><textarea id="coupons" rows="5" data-draft="set:coupons">' + esc(draft('set:coupons', list.join('\n'))) + '</textarea>' + btn('save-coupons', '목록 저장', { cls: 'main' }) + '</div></section></div>';
+  };
+  ACT['gift-who'] = function (a) { saveDraft('giftWho', a); render(); };
+  ACT['gift-what'] = function (a) { saveDraft('giftWhat', a); render(); };
+  ACT['gift-when'] = function (a) { saveDraft('giftWhen', a); render(); };
+  ACT['gift-fill'] = function (a) { saveDraft('giftT', a); render(); };
+  ACT['gift-item'] = function (a) { saveDraft('giftItem', a); render(); };
+  ACT['gift-send'] = function () {
+    var item = draft('giftWhat', 'c') === 'i' ? Deco.item(draft('giftItem', '')) : null, now = draft('giftWhen', 'm') === 'n', text, sent;
+    if (quick()) { return; }
+    if (draft('giftWhat', 'c') === 'i' && !item) { el('gift-err').textContent = '보낼 꾸미기를 골라 주세요.'; return; }
+    text = item ? item.name : el('gift-t').value; if (!text.trim()) { el('gift-err').textContent = '쿠폰에 쓸 말을 써 주세요.'; return; }
+    sent = toWhom().filter(function (kid) { return R.sendGift(state, kid, now ? today : R.addDays(today, 1), text, item ? item.id : ''); });
+    if (!sent.length) { el('gift-err').textContent = '이미 보냈거나 가지고 있어요.'; return; }
+    saveDraft('giftT', null); saveDraft('giftItem', null); save(); render();
+    toast(sent.map(nameOf).join(', ') + '에게 보냈어요. ' + (now ? (hhmm() >= MORNING ? '곧 아이패드에 나타나요.' : '아침 5시에 나타나요.') : '내일 아침에 도착해요.'));
+  };
+  ACT['gift-drop'] = function (kid, key) { var ok = R.dropGift(state, kid, key); save(); render(); toast(ok ? '보낸 선물을 거뒀어요.' : '아이가 벌써 열었어요.'); };
+  ACT.coupon = function (kid, key) { var c = coupons(kid).filter(function (x) { return R.giftKey(x) === key; })[0]; if (!c || quick()) { return; } c.u = c.u ? '' : today; save(); render(); toast(c.u ? '쓴 쿠폰으로 옮겼어요.' : '다시 쓸 수 있는 쿠폰이 됐어요.'); };
+  function setGifts(k, v) { var g = copyOf(R.giftSet(state)); g[k] = v; state.settings.gifts = R.cleanGifts(g); save(); render(); }
+  ACT['gift-rate'] = function (a) { setGifts('rate', +a); };
+  ACT['gift-week'] = function (a) { setGifts('week', +a); };
+  ACT['save-tier'] = function () {
+    var a = el('silver').value.trim(), b = el('gold').value.trim(), g;
+    if (!/^\d+$/.test(a) || !/^\d+$/.test(b) || +a < 2 || +b > 30 || +b <= +a) { el('tier-err').textContent = '은 상자는 2개부터, 금 상자는 은 상자보다 많게 30개까지 써 주세요.'; return; }
+    g = copyOf(R.giftSet(state)); g.silver = +a; g.gold = +b; state.settings.gifts = R.cleanGifts(g); dropSet(['silver', 'gold']); save(); render(); toast('상자 기준을 저장했어요.');
+  };
+  ACT['save-coupons'] = function () { state.settings.coupons = R.cleanTitles(el('coupons').value.split('\n')); dropSet(['coupons']); save(); render(); toast(state.settings.coupons.length ? '쿠폰 ' + state.settings.coupons.length + '가지를 저장했어요.' : '목록을 비웠어요. 쿠폰이 저절로 오지 않아요.'); };
+
   PANES.set = function () {
     var n = state.settings.names, g = state.settings.goal;
     return '<div class="cols"><section><div class="panel"><h2>이름</h2><div class="pair"><div>' + field('dad', '아빠', n.dad, ' maxlength="10"') + '</div><div>' + field('mom', '엄마', n.mom, ' maxlength="10"') + '</div><div>' + field('k1', '첫째', n.k1, ' maxlength="10"') + '</div><div>' + field('k2', '둘째', n.k2, ' maxlength="10"') + '</div></div>' + btn('save-names', '이름 저장', { cls: 'main' }) + '</div>' +
       '<div class="panel"><h2>공동 목표</h2>' + (R.goalReached(state) ? '<p class="warn">목표를 채웠어요! 약속을 함께 즐긴 뒤 새 목표를 시작하세요. 넘친 ' + (state.goalDone - g.target) + '개는 이어져요.</p>' : '<p>지금 ' + Math.max(0, state.goalDone) + ' / ' + g.target + '개</p>') + field('goal', '무엇을 할까요', g.title, ' maxlength="30"') + field('target', '모을 미션 수', g.target, ' maxlength="3" inputmode="numeric"') + '<p class="err" id="goal-err" role="alert"></p>' + (R.goalReached(state) ? btn('new-goal', '새 목표 시작', { cls: 'main' }) : btn('save-goal', '목표 저장', { cls: 'main' })) + '</div>' +
-      '<div class="panel"><h2>아침 선물 쿠폰</h2><p>아이마다 일주일에 한 번, 자고 일어난 아침에 쿠폰이 한 장 와 있어요. 전날 은 상자 이상을 받을 만큼(6개) 했을 때만 와요. 비워 두면 오지 않아요.</p><label for="coupons">쿠폰을 한 줄에 하나씩 써 주세요</label><textarea id="coupons" rows="5" data-draft="set:coupons" placeholder="예) 아이스크림 하나">' + esc(draft('set:coupons', R.couponList(state).join('\n'))) + '</textarea>' + btn('save-coupons', '쿠폰 저장', { cls: 'main' }) + '</div>' +
       '<div class="panel"><h2>아이패드 비밀번호</h2><p>아이패드에서 짝꿍을 바꿀 때 써요.</p><label for="p1">새 비밀번호 네 자리</label><input id="p1" type="tel" maxlength="4" autocomplete="off"><label for="p2">한 번 더</label><input id="p2" type="tel" maxlength="4" autocomplete="off"><p class="err" id="pin-err" role="alert"></p>' + btn('save-pin', '비밀번호 바꾸기', { cls: 'main' }) + '</div></section>' +
       '<section>' + syncPanel() + backupPanel() +
       '<div class="panel"><h2>복원</h2><label for="restore">백업 글을 붙여 넣어 주세요</label><textarea id="restore" rows="4" data-draft="restore">' + esc(draft('restore', '')) + '</textarea><p class="err" id="re-err" role="alert"></p>' + btn('restore', '복원하기') + '</div>' +
@@ -913,7 +967,6 @@
     ['dad', 'mom', 'k1', 'k2'].forEach(function (k) { state.settings.names[k] = el(k).value.trim() || R.newState().settings.names[k]; });
     dropSet(['dad', 'mom', 'k1', 'k2']); save(); render(); toast('이름을 저장했어요.');
   };
-  ACT['save-coupons'] = function () { state.settings.coupons = R.cleanTitles(el('coupons').value.split('\n')); dropSet(['coupons']); save(); render(); toast(state.settings.coupons.length ? '쿠폰 ' + state.settings.coupons.length + '가지를 저장했어요.' : '쿠폰을 비웠어요. 아침 선물이 오지 않아요.'); };
   function readGoal() {
     var t = el('goal').value.trim(), n = el('target').value.trim();
     if (!t) { el('goal-err').textContent = '무엇을 할지 써 주세요.'; return null; }

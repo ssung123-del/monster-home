@@ -50,11 +50,20 @@ var Sync = (function () {
     var o = mergeMonsters(b, m, t), c = {}, wear;
     if (b.items || m.items || t.items) { o.items = (t.items || []).concat(m.items || [], b.items || []).filter(function (x, i, a) { return a.indexOf(x) === i; }); }
     wear = !t.wear ? m.wear || b.wear : !m.wear ? t.wear : pick(b.wear, m.wear, t.wear); if (wear) { o.wear = wear; }
-    if (b.coupons || m.coupons || t.coupons) { /* 온 날이 열쇠. 연 것은 계속 연 것, 쓴 날은 바꾼 쪽 */
-      [b, t, m].forEach(function (k, i) { (k.coupons || []).forEach(function (x) { var y = c[x.d]; if (!y) { y = c[x.d] = { d: x.d, t: x.t, o: false, v: [] }; } y.o = y.o || x.o; y.v[i] = x.u; }); });
-      o.coupons = Object.keys(c).sort().map(function (d) { var y = c[d], z = y.v[0] || ''; return { d: d, t: y.t, o: y.o, u: pick(z, y.v[2] === undefined ? z : y.v[2], y.v[1] === undefined ? z : y.v[1]) }; });
+    if (b.coupons || m.coupons || t.coupons) { /* 연 것은 계속 연 것, 쓴 날은 바꾼 쪽. 부모가 거둔 선물은 아이가 그사이 열지 않았으면 사라진다 */
+      o.coupons = coupons3(b.coupons || [], m.coupons || b.coupons || [], t.coupons || b.coupons || []);
     }
     return o;
+  }
+  function coupons3(b, m, t) {
+    function index(l) { var o = {}; l.forEach(function (x) { o[R.giftKey(x)] = x; }); return o; }
+    var B = index(b), M = index(m), T = index(t), out = [];
+    keys(B, M, T).sort().forEach(function (k) {
+      var x = B[k], y = M[k], z = T[k], o;
+      if (x && (!y || !z)) { o = y || z; if (o && !same(o, x)) { out.push(o); } return; }
+      o = copyOf(z || y); if (y && z) { o.o = y.o || z.o; o.u = pick(x ? x.u : '', y.u, z.u); } out.push(o);
+    });
+    return out;
   }
   function mergeMonsters(b, m, t) {
     var o = { monsters: {} };
@@ -92,6 +101,7 @@ var Sync = (function () {
     if (b.app === 2 && t.app !== 2) { t = heal(copyOf(b), copyOf(t)); }
     if (b.msgs && !t.msgs) { t = copyOf(t); t.msgs = b.msgs; } /* 한마디를 모르는 옛 앱이 저장했다 */
     if (b.settings.coupons && !t.settings.coupons) { t = copyOf(t); t.settings.coupons = b.settings.coupons; }
+    if (b.settings.gifts && !t.settings.gifts) { t = copyOf(t); t.settings.gifts = b.settings.gifts; }
     b = R.normalize(b); m = R.normalize(m); t = R.normalize(t); epoch = b.epoch;
     if (t.epoch !== epoch) { return t; } if (m.epoch !== epoch) { return m; } /* 초기화와 복원 */
     /* 60일이 지나 한쪽이라도 지운 날의 보상은 굳은 것으로 본다 */
@@ -101,6 +111,7 @@ var Sync = (function () {
     o = { version: 1, app: 2, epoch: epoch, goalNo: (t.goalNo || 0) + (m.goalNo || 0) - (b.goalNo || 0), settings: { names: {}, pin: pick(b.settings.pin, m.settings.pin, t.settings.pin), goal: pick(b.settings.goal, m.settings.goal, t.settings.goal) },
       goalDone: t.goalDone + m.goalDone - b.goalDone, kids: {}, missions: list3(b.missions, m.missions, t.missions), events: list3(b.events, m.events, t.events), days: {}, approvals: [], prev: pick(b.prev, m.prev, t.prev) };
     keys(t.settings.names).forEach(function (k) { o.settings.names[k] = pick(b.settings.names[k], m.settings.names[k], t.settings.names[k]); });
+    if (m.settings.gifts || t.settings.gifts) { o.settings.gifts = pick(b.settings.gifts, m.settings.gifts, t.settings.gifts) || m.settings.gifts; }
     if (m.settings.coupons || t.settings.coupons) { o.settings.coupons = pick(b.settings.coupons, m.settings.coupons, t.settings.coupons) || m.settings.coupons; }
     KIDS.forEach(function (k) { o.kids[k] = mergeKid(b.kids[k], m.kids[k], t.kids[k]); });
     keys(m.days, t.days).forEach(function (d) {

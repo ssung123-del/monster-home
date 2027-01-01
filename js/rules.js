@@ -171,14 +171,23 @@ var Rules = (function () {
   /* ---- 오늘의 선물 상자: 그날 한 만큼 다음 날 아침에 온다. 1 나무, 2 은(6개), 3 금(8개) ----
      할 일이 6개보다 적은 날은 다 하면 은이다. 금은 늘 8개부터
      하루 기록의 box {t 상자, i 꾸미기}, 아이의 items 모은 꾸미기, wear 지금 한 꾸미기(t는 방에 둔 것 세 개까지) */
-  function boxTier(s, kid, date) { var r = getRec(s, kid, date), n = r ? doneCount(r) : 0; return !n ? 0 : n >= 8 ? 3 : n >= Math.min(date === '2027-01-01' ? 5 : 6, r.list.length) ? 2 : 1; } /* 첫날은 5개도 은 */
+  function boxTier(s, kid, date) { var r = getRec(s, kid, date), n = r ? doneCount(r) : 0, g = giftSet(s); return !n ? 0 : n >= g.gold ? 3 : n >= Math.min(date === '2027-01-01' ? 5 : g.silver, r.list.length) ? 2 : 1; } /* 첫날은 5개도 은 */
   /* 상자가 한 단계 좋아지려면 몇 개를 더 해야 하는지. 더 좋아질 수 없으면 0 */
-  function boxMore(s, kid, date) { var r = getRec(s, kid, date), t = boxTier(s, kid, date), all = r ? r.list.length : 0, n = r ? doneCount(r) : 0; return t === 3 ? 0 : t === 2 ? (all >= 8 ? 8 - n : 0) : Math.min(6, all) - n; }
+  function boxMore(s, kid, date) { var r = getRec(s, kid, date), t = boxTier(s, kid, date), all = r ? r.list.length : 0, n = r ? doneCount(r) : 0, g = giftSet(s); return t === 3 ? 0 : t === 2 ? (all >= g.gold ? g.gold - n : 0) : Math.min(g.silver, all) - n; }
+  /* 부모가 정하는 것(settings.gifts): silver, gold 상자의 기준, rate 꾸미기가 나오는 정도, week 한 주의 쿠폰 수 */
+  var RATES = [[5, 15, 30], [10, 30, 50], [30, 60, 90], [100, 100, 100]];
+  function giftSet(s) { return s.settings.gifts || { silver: 6, gold: 8, rate: 1, week: 1 }; }
+  function cleanGifts(v) { var g = obj(v), a = Math.min(29, Math.max(2, int(g.silver, 6))); return { silver: a, gold: Math.min(30, Math.max(a + 1, int(g.gold, 8))), rate: Math.min(3, Math.max(0, int(g.rate, 1))), week: Math.min(2, Math.max(0, int(g.week, 1))) }; }
+  /* 꾸미기는 정한 확률로 나온다. 아이의 첫 상자에서는 꼭 나온다. 금 상자에서 나오면 절반은 금 상자에만 있는 것 */
   function openBox(s, kid, date, pool, random) {
-    var t = boxTier(s, kid, date), r = getRec(s, kid, date), k = s.kids[kid], have = k.items || [], fresh, l;
+    var t = boxTier(s, kid, date), r = getRec(s, kid, date), k = s.kids[kid], have = k.items || [], l = [];
+    function fresh(x) { return have.indexOf(x) < 0; }
     if (!t || r.box) { return null; }
-    fresh = function (x) { return have.indexOf(x) < 0; };
-    l = t === 3 ? pool.gold.filter(fresh) : []; if (!l.length) { l = pool.common.filter(fresh); }
+    if (!have.length || random() * 100 < RATES[giftSet(s).rate][t - 1]) {
+      if (t === 3 && random() < 0.5) { l = pool.gold.filter(fresh); }
+      if (!l.length) { l = pool.common.filter(fresh); }
+      if (!l.length && t === 3) { l = pool.gold.filter(fresh); }
+    }
     r.box = { t: t, i: l.length ? l[Math.floor(random() * l.length)] : '' };
     if (r.box.i) { k.items = have.concat(r.box.i); }
     return r.box;
@@ -194,18 +203,36 @@ var Rules = (function () {
   /* ---- 아침 선물(쿠폰): 한 주(월~일)에 한 번, 전날 은 상자 이상이면 자고 일어난 아침에 와 있다 ----
      배달할 날과 쿠폰은 주와 아이로 정해지므로 두 기기가 따로 배달해도 같다. coupons [{d 온 날, t 쿠폰, o 열었는지, u 쓴 날}] */
   function seed(text) { var h = 7, i; for (i = 0; i < text.length; i++) { h = (h * 31 + text.charCodeAt(i)) % 1000003; } return h; }
-  function giftDay(s, kid, date) { var mon = addDays(date, -((weekday(date) + 6) % 7)); return [mon, addDays(mon, seed(s.epoch + kid + mon) % 6)]; }
+  function monday(date) { return addDays(date, -((weekday(date) + 6) % 7)); }
+  function giftDays(s, kid, date) { var mon = monday(date), h = seed(s.epoch + kid + mon), w = giftSet(s).week; return !w ? [] : w === 1 ? [addDays(mon, h % 6)] : [addDays(mon, h % 3), addDays(mon, 3 + Math.floor(h / 3) % 3)]; }
   /* 부모가 아직 정하지 않았으면 처음 목록. 비워서 저장하면([]) 오지 않는다 */
   function couponList(s) { return s.settings.coupons || ['유튜브 20분', '편의점 가서 과자 사기']; }
   var FIRST = { '2027-01-02': { k1: '유튜브 20분', k2: '편의점 가서 과자 사기' } }; /* 첫 아침의 깜짝 선물 */
   function deliver(s, kid, date) {
-    var k = s.kids[kid], list = couponList(s), g = giftDay(s, kid, date), got = k.coupons || [], i;
-    if (!k.partner || got.some(function (c) { return c.d >= g[0] && c.d <= date; })) { return false; }
-    if (FIRST[date]) { k.coupons = got.concat({ d: date, t: FIRST[date][kid], o: false, u: '' }); return true; }
-    if (!list.length || date < g[1] || boxTier(s, kid, addDays(date, -1)) < 2) { return false; }
-    i = seed(kid + date) % list.length; if (got.length && list[i] === got[got.length - 1].t) { i = (i + 1) % list.length; }
+    var k = s.kids[kid], list = couponList(s), got = k.coupons || [], auto = got.filter(function (c) { return !c.p && c.d <= date; }), n, i;
+    n = auto.filter(function (c) { return c.d >= monday(date); }).length;
+    if (!k.partner || auto.some(function (c) { return c.d === date; })) { return false; }
+    if (FIRST[date] && !n) { k.coupons = got.concat({ d: date, t: FIRST[date][kid], o: false, u: '' }); return true; }
+    if (!list.length || n >= giftDays(s, kid, date).filter(function (d) { return d <= date; }).length || boxTier(s, kid, addDays(date, -1)) < 2) { return false; }
+    i = seed(kid + date) % list.length; if (auto.length && list[i] === auto[auto.length - 1].t) { i = (i + 1) % list.length; }
     k.coupons = got.concat({ d: date, t: list[i], o: false, u: '' }); return true;
   }
+
+  /* 부모가 직접 보내는 선물(p). i가 있으면 꾸미기. date 아침에 도착한다. 같은 날 같은 선물은 한 번 */
+  function giftKey(c) { return c.d + '|' + (c.p ? 'p|' + (c.i || c.t) : ''); }
+  function sendGift(s, kid, date, title, item) {
+    var k = s.kids[kid], c = { d: date, t: cleanTitles([title])[0], o: false, u: '', p: true };
+    if (!c.t) { return false; } if (item) { c.i = item; }
+    if ((k.coupons || []).some(function (x) { return giftKey(x) === giftKey(c); }) || (item && ((k.items || []).indexOf(item) >= 0 || (k.coupons || []).some(function (x) { return x.i === item; })))) { return false; }
+    k.coupons = (k.coupons || []).concat(c); return true;
+  }
+  function takeGift(s, kid, key, date) {
+    var k = s.kids[kid], c = (k.coupons || []).filter(function (x) { return giftKey(x) === key && !x.o; })[0];
+    if (!c) { return null; }
+    c.o = true; if (c.i) { c.u = date; if ((k.items || []).indexOf(c.i) < 0) { k.items = (k.items || []).concat(c.i); } }
+    return c;
+  }
+  function dropGift(s, kid, key) { var k = s.kids[kid], n = (k.coupons || []).length; k.coupons = (k.coupons || []).filter(function (x) { return x.o || !x.p || giftKey(x) !== key; }); return k.coupons.length < n; }
 
   /* ---- 일정 ---- */
   function eventsFor(s, who, date, withShared) {
@@ -264,7 +291,7 @@ var Rules = (function () {
   function cleanChecks(v) { var o = {}, k; v = obj(v); for (k in v) { if (v.hasOwnProperty(k) && v[k] === true) { o[k] = true; } } return o; }
   function cleanIds(v) { return arr(v).filter(function (x, i, a) { return typeof x === 'string' && /^[a-z]{2,12}$/.test(x) && a.indexOf(x) === i; }); }
   function cleanWear(v) { var w = obj(v); function one(x) { return cleanIds([x])[0] || ''; } return { h: one(w.h), e: one(w.e), n: one(w.n), t: cleanIds(w.t).slice(-3) }; }
-  function cleanCoupons(v) { return arr(v).map(obj).filter(function (c, i, a) { return isDate(c.d) && typeof c.t === 'string' && c.t; }).map(function (c) { return { d: c.d, t: str(c.t, '', 20), o: c.o === true, u: isDate(c.u) ? c.u : '' }; }); }
+  function cleanCoupons(v) { return arr(v).map(obj).filter(function (c, i, a) { return isDate(c.d) && typeof c.t === 'string' && c.t; }).map(function (c) { var o = { d: c.d, t: str(c.t, '', 20), o: c.o === true, u: isDate(c.u) ? c.u : '' }; if (c.p === true) { o.p = true; if (cleanIds([c.i])[0]) { o.i = c.i; } } return o; }); }
   function cleanTitles(v) { return arr(v).filter(function (x) { return typeof x === 'string'; }).map(function (x) { return x.replace(/\s+/g, ' ').trim().slice(0, 20); }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).slice(0, 12); }
   function cleanRec(x, old) {
     var r = newRec(), v = obj(x), ok = obj(v.ok), first = old && old.partner;
@@ -285,6 +312,7 @@ var Rules = (function () {
     for (k in s.settings.names) { if (s.settings.names.hasOwnProperty(k)) { s.settings.names[k] = str(n[k], '', 10) || s.settings.names[k]; } }
     if (/^\d{4}$/.test(x.settings.pin) && typeof x.settings.pin === 'string') { s.settings.pin = x.settings.pin; }
     s.settings.goal = { title: str(g.title, '', 30) || s.settings.goal.title, target: Math.max(1, int(g.target, 50)) };
+    if (x.settings.gifts) { s.settings.gifts = cleanGifts(x.settings.gifts); }
     if (Array.isArray(x.settings.coupons)) { s.settings.coupons = cleanTitles(x.settings.coupons); }
     s.goalDone = int(x.goalDone, 0); s.epoch = str(x.epoch, '', 20); s.goalNo = int(x.goalNo, 0);
     KIDS.forEach(function (kid) {
@@ -328,7 +356,7 @@ var Rules = (function () {
     waiting: waiting, accept: accept, cancel: cancel, sendBack: sendBack, settle: settle,
     pendingEvo: pendingEvo, finishEvo: finishEvo, progress: progress,
     choosePartner: choosePartner, setPartner: setPartner, missing: missing, eggCost: eggCost, eggReady: eggReady, hatch: hatch,
-    boxTier: boxTier, boxMore: boxMore, openBox: openBox, wearing: wearing, putOn: putOn, giftDay: giftDay, couponList: couponList, deliver: deliver, cleanTitles: cleanTitles,
+    boxTier: boxTier, boxMore: boxMore, openBox: openBox, wearing: wearing, putOn: putOn, RATES: RATES, giftSet: giftSet, cleanGifts: cleanGifts, giftDays: giftDays, giftKey: giftKey, sendGift: sendGift, takeGift: takeGift, dropGift: dropGift, couponList: couponList, deliver: deliver, cleanTitles: cleanTitles,
     eventsFor: eventsFor, addMsg: addMsg, msgsFor: msgsFor, goalReached: goalReached, newGoal: newGoal
   };
 }());
