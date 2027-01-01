@@ -134,6 +134,7 @@
     return soon || mission || event;
   }
   function speech(kid) {
+    if (!(LIFE[kid].line && Date.now() < LIFE[kid].line.until) && LIFE[kid].turn % 2 === 0 && presents(kid).length) { return '자고 일어났더니 선물이 와 있어!'; }
     var rec = R.getRec(state, kid, today), now = hhmm(), next = '', soon = null, i, x, left, l;
     if (LIFE[kid].line && Date.now() < LIFE[kid].line.until) { return LIFE[kid].line.text; }
     for (i = 0; i < rec.list.length; i++) {
@@ -163,8 +164,16 @@
     return '<canvas class="pw" id="pw2-' + kid + '" aria-hidden="true"></canvas><canvas class="pw" id="pw-' + kid + '" aria-hidden="true"></canvas><span class="crowd' + (throb ? ' throb' : '') + '">' + crew(kid).map(function (a, i) {
       var at = p.at[a.key] || (p.at[a.key] = { f: a.key === 'p' ? 0.4 : ((i * 2 + 1) / 12 + Math.random() * 0.1), flip: Math.random() < 0.5 }), name = a.role === 'baby' ? '꼬물이' : nick(a.id, a.m);
       return '<' + tag + (big ? ' type="button" data-act="poke" data-a="' + a.key + '" aria-label="' + esc(name) + ' 쓰다듬기"' : '') + ' class="walk ' + a.role + (asleep() ? ' sleep' : '') + '" id="w-' + kid + '-' + a.key + '" style="bottom:' + a.low + 'px">' +
-        foot(cells(a.id, a.m.stage), a.scale, '<span class="face' + (at.flip ? ' flip' : '') + '">' + sprite(a.id, a.m.stage, a.scale, { gold: a.m.gold ? '#ffc21a' : null, label: big ? null : name }) + '</span>') + (asleep() && a.role !== 'baby' ? zz : '') + '</' + tag + '>';
+        foot(cells(a.id, a.m.stage), a.scale, '<span class="face' + (at.flip ? ' flip' : '') + '">' + sized(a.role === 'main' || a.role === 'guest' ? dressed(a.role === 'guest' ? VISIT.from : kid, a.id, a.m) : species(a.id).stages[a.m.stage - 1], { gold: a.m.gold ? '#ffc21a' : null, label: big ? null : name }, a.scale) + '</span>') + (asleep() && a.role !== 'baby' ? zz : '') + '</' + tag + '>';
     }).join('') + '</span>';
+  }
+  function dressed(kid, id, m) { return Deco.dress(species(id).stages[m.stage - 1], id, m.stage, R.wearing(state.kids[kid])); }
+  /* 방에 둔 꾸미기 세 개와, 열 수 있는 상자나 아침 선물 */
+  function things(kid) {
+    var big = ui.view === 'kid', s = narrow() ? 3 : 4, l = presents(kid);
+    return '<span class="toys" aria-hidden="true">' + R.wearing(state.kids[kid]).t.map(function (id, i) { var x = Deco.item(id); return x ? '<span class="toy t' + i + '">' + pix(Deco.picture(x), s + 2) + '</span>' : ''; }).join('') + '</span>' + l.map(function (act, i) {
+      return '<' + (big ? 'button type="button" data-act="' + act + '" data-a="' + kid + '" aria-label="' + (act === 'gift' ? '쿠폰 선물 열기' : '선물 상자 열기') + '"' : 'span') + ' class="present throb' + (i ? ' second' : '') + '">' + pix(act === 'gift' ? Deco.GIFT : Deco.chest(R.boxTier(state, kid, boxDay())), s + (act === 'gift' ? 0 : 1)) + '</' + (big ? 'button' : 'span') + '>';
+    }).join('');
   }
   function walker(kid, key) { return el('w-' + kid + '-' + key); }
   function keysOf(kid, role) { return crew(kid).filter(function (a) { return !role || a.role === role; }).map(function (a) { return a.key; }); }
@@ -244,7 +253,7 @@
       if (ui.say !== heard) { heard = ui.say; heardAt = now; }
       if (ui.say && now - heardAt > 8000) { ui.say = heard = null; LIFE[ui.kid].talk = now + TALK_MS; speak(ui.kid); }
     }
-    visitTick(now); guestTick(now);
+    visitTick(now); guestTick(now); presentTick();
     R.KIDS.forEach(function (kid, i) {
       var p = LIFE[kid], m, key, stars;
       if (!state.kids[kid].partner || (ui.view === 'kid' && ui.kid !== kid)) { return; }
@@ -383,13 +392,89 @@
     }).join('') + '</ul></section>';
   }
 
+  /* ---- 아침에 오는 것: 어제 한 만큼의 선물 상자(날마다)와 쿠폰 선물(한 주에 한 번) ---- */
+  var MORNING = '05:00', BOX_FROM = '2027-01-01'; /* 이날 한 일부터 상자가 온다 */
+  function boxDay() { return R.addDays(today, -1); }
+  function newGift(kid) { return (state.kids[kid].coupons || []).filter(function (c) { return !c.o; })[0]; }
+  function boxOpen(kid) { var d = boxDay(), r = R.getRec(state, kid, d); return d >= BOX_FROM && !!r && !r.box && hhmm() >= MORNING && R.boxTier(state, kid, d) > 0; }
+  function presents(kid) { var l = []; if (state.kids[kid].partner) { if (boxOpen(kid)) { l.push('box'); } if (newGift(kid)) { l.push('gift'); } } return l; }
+  /* 아침 5시와 낮 12시 사이에 배달한다. */
+  function presentTick() {
+    var t = hhmm(), came = [], sig;
+    if (performing() || VISIT) { return; }
+    if (t >= MORNING && (t < '12:00' || today === '2027-01-02')) { R.KIDS.forEach(function (kid) { if (R.deliver(state, kid, today)) { came.push(kid); } }); }
+    sig = R.KIDS.map(function (kid) { return presents(kid).join('+'); }).join(); if (came.length) { save(); }
+    if (came.length || (ui.ready !== undefined && ui.ready !== sig)) { render(); }
+    ui.ready = sig;
+  }
+  function boxPanel(kid) {
+    var n = R.boxTier(state, kid, today), more = R.boxMore(state, kid, today), open = boxOpen(kid), y = open ? R.boxTier(state, kid, boxDay()) : n, text;
+    if (open) { text = '<b>' + Deco.TIERS[y] + '</b>어제 한 만큼 왔어요'; }
+    else if (!R.getRec(state, kid, today).list.length) { text = '<b>내일 아침 선물</b>할 일이 있는 날에 와요'; }
+    else if (!n) { text = '<b>내일 아침 선물</b>하나만 해도 와요'; }
+    else { text = '<small>내일 아침 선물</small><b>' + Deco.TIERS[n] + '</b>' + (more ? more + '개 더 하면 ' + Deco.TIERS[n + 1] : '자고 일어나면 와 있어요'); }
+    return '<section class="shards gifts">' + pix(Deco.chest(y), 4) + '<p>' + text + '</p>' + (open ? btn('box', '상자 열기', { a: kid, cls: 'main' }) : btn('deco', '꾸미기', { a: kid })) + '</section>';
+  }
+  function couponBox(kid) {
+    var l = (state.kids[kid].coupons || []).filter(function (c) { return c.o && !c.u; });
+    return l.length ? '<section class="panel coupons"><h2>내 쿠폰 <small>' + l.length + '장</small></h2><ul>' + l.map(function (c) { return '<li>' + esc(c.t) + '</li>'; }).join('') + '</ul><p>쓰고 싶을 때 엄마 아빠에게 말해요.</p></section>' : '';
+  }
+  ACT.box = function (kid) { if (boxOpen(kid)) { go('box', { kid: kid }); } };
+  VIEWS.box = function () {
+    var b = ui.got, x = b && Deco.item(b.i), n = b ? b.t : R.boxTier(state, ui.kid, boxDay()), s = narrow() ? 12 : 16;
+    if (!b) { return '<div class="stage night"><h1>' + Deco.TIERS[n] + '가 와 있어요!</h1><button type="button" class="egg chest throb" data-act="unbox" aria-label="상자 열기">' + pix(Deco.chest(n), s) + '</button><p>상자를 눌러 보세요</p>' + btn('kid', '나중에 할래요', { a: ui.kid }) + '</div>'; }
+    return '<div class="stage night"><h1>' + (x ? x.name + (x.gold ? '! 금 상자에만 있는 거예요' : '!') : '꾸미기를 모두 모았어요!') + '</h1><div class="hero hop chest plate">' + pix(x ? Deco.picture(x) : Deco.chest(n, true), s) + '</div><p>' + (n > 1 ? '몬스터들과 간식 파티도 열려요' : '방에 가서 꾸며 봐요') + '</p>' + (x ? btn('box-on', x.slot === 't' ? '방에 놓기' : '바로 해 보기', { cls: 'main' }) : '') + btn('box-ok', x ? '나중에 꾸밀래요' : '좋아요', { cls: x ? '' : 'main' }) + '</div>';
+  };
+  ACT.unbox = function () { var b = ui.got || !boxOpen(ui.kid) ? null : R.openBox(state, ui.kid, boxDay(), Deco.pool(), Math.random); if (!b) { openKid(ui.kid); return; } ui.got = b; save(); render(); };
+  function boxDone(on) {
+    var b = ui.got, kid = ui.kid, x = Deco.item(b.i);
+    if (on && x && (x.slot === 't' ? R.wearing(state.kids[kid]).t.indexOf(x.id) < 0 : true)) { R.putOn(state.kids[kid], x.slot, x.id); save(); }
+    openKid(kid, on ? (x.slot === 't' ? '우아, 내 방이 멋져졌어!' : '어때? 잘 어울려?') : '고마워! 어제도 멋졌어.'); if (b.t > 1) { party(kid); }
+  }
+  ACT['box-on'] = function () { if (ui.got) { boxDone(true); } };
+  ACT['box-ok'] = function () { if (ui.got) { boxDone(false); } };
+  /* 간식 파티: 여섯 마리가 간식을 하나씩 먹는다 */
+  function party(kid) {
+    var room = ui.view === 'kid' && el('room-' + kid), p = LIFE[kid];
+    if (!room) { return; }
+    p.busy = p.full = Date.now() + 4500; p.act = Date.now() + 5500;
+    keysOf(kid).forEach(function (key, i) {
+      var w = walker(kid, key), food = Fun.SNACKS[(i + R.weekday(today)) % Fun.SNACKS.length], s = document.createElement('span');
+      s.className = 'snack'; s.style.width = '39px'; s.innerHTML = pix(food.art, 3); s.style.animationDelay = s.style.webkitAnimationDelay = i * 0.15 + 's';
+      s.style.left = Math.max(0, Math.min(room.clientWidth - 42, w._x + w.offsetWidth - 14)) + 'px'; s.style.bottom = w.style.bottom; room.appendChild(s);
+      setTimeout(function () { if (document.body.contains(w) && !still()) { w.classList.add('munch'); } }, 900 + i * 150);
+      setTimeout(function () { drop(s)(); w.classList.remove('munch'); if (document.body.contains(w)) { hop(kid, key); } }, 3000 + i * 200);
+    });
+  }
+  ACT.gift = function (kid) { if (newGift(kid)) { go('gift', { kid: kid }); } };
+  VIEWS.gift = function () {
+    var s = narrow() ? 12 : 16;
+    if (!ui.got) { return '<div class="stage night"><h1>자고 일어났더니 선물이 와 있어요!</h1><button type="button" class="egg chest throb" data-act="ungift" aria-label="선물 열기">' + pix(Deco.GIFT, s) + '</button><p>선물을 눌러 보세요</p>' + btn('kid', '나중에 할래요', { a: ui.kid }) + '</div>'; }
+    return '<div class="stage night"><h1>쿠폰이 나왔어요!</h1><div class="ticket hop"><small>' + esc(nameOf(ui.kid)) + '의 쿠폰</small><b>' + esc(ui.got) + '</b></div><p>쓰고 싶을 때 엄마 아빠에게 말해요. 꾸미기 화면에 모아 둘게요.</p>' + btn('gift-ok', '신난다!', { cls: 'main' }) + '</div>';
+  };
+  ACT.ungift = function () { var c = newGift(ui.kid); if (ui.got || !c) { openKid(ui.kid); return; } c.o = true; ui.got = c.t; save(); render(); };
+  ACT['gift-ok'] = function () { openKid(ui.kid, '산타가 다녀갔나 봐!'); hopAll(ui.kid); };
+
+  /* ---- 꾸미기 방 ---- */
+  VIEWS.deco = function () {
+    var k = state.kids[ui.kid], w = R.wearing(k), have = k.items || [], m = k.monsters[k.partner];
+    return top('꾸미기', btn('kid', '내 방', { a: ui.kid })) + '<main class="two decos"><section class="left"><div class="wall big w-' + k.partner + '"><span class="toys">' + w.t.map(function (id, i) { var x = Deco.item(id); return x ? '<span class="toy t' + i + '">' + pix(Deco.picture(x), narrow() ? 5 : 6) + '</span>' : ''; }).join('') + '</span><span class="stand">' + foot(cells(k.partner, m.stage), narrow() ? 4 : 6, sized(dressed(ui.kid, k.partner, m), { gold: m.gold ? '#ffc21a' : null, label: nick(k.partner, m) }, narrow() ? 4 : 6)) + '</span></div>' + couponBox(ui.kid) + '</section><section class="right-col"><div class="panel"><h2>모은 꾸미기 <small>' + Deco.ITEMS.length + '개 중 ' + have.length + '개</small></h2><p>눌러서 입히고, 다시 누르면 벗어요. 방에는 세 개까지 둘 수 있어요.</p>' + Deco.SLOTS.map(function (s) {
+      return '<h3>' + s[1] + '</h3><ul class="wardrobe">' + Deco.ITEMS.filter(function (x) { return x.slot === s[0]; }).map(function (x) {
+        var got = have.indexOf(x.id) >= 0, on = s[0] === 't' ? w.t.indexOf(x.id) >= 0 : w[s[0]] === x.id, name = got ? x.name : x.gold ? '금 상자' : '?';
+        return '<li><button type="button" class="wear' + (on ? ' on' : '') + '" data-act="wear" data-a="' + x.id + '" aria-pressed="' + on + '"' + (got ? '' : ' disabled aria-label="아직 못 모은 꾸미기"') + '><span class="pic">' + pix(Deco.picture(x), 6, got ? {} : { shadow: Mood.on() ? '#59659f' : '#d9c9a3' }) + '</span><b>' + name + '</b></button></li>';
+      }).join('') + '</ul>';
+    }).join('') + '</div></section></main>';
+  };
+  ACT.deco = function (kid) { go('deco', { kid: kid }); };
+  ACT.wear = function (id) { var x = Deco.item(id); if (x && R.putOn(state.kids[ui.kid], x.slot, id)) { save(); render(); } };
+
   /* 새해 장식(tools/newyear.py). 설날(2월 7일)이 지나면 저절로 사라진다 */
   function festive() { return today >= '2026-12-31' && today <= '2027-02-07' ? '<span class="ny ny-flags" aria-hidden="true"></span><span class="ny ny-scroll" aria-hidden="true"></span><span class="ny ny-pouch" aria-hidden="true"></span>' : ''; }
 
   /* ---------------- 1. 홈 ---------------- */
   function pane(kid) { return '<span class="pane" id="pane-' + kid + '" data-act="guest" data-a="' + kid + '"></span>'; }
   function kidCard(kid) {
-    var k = state.kids[kid], rec = R.getRec(state, kid, today), m = k.partner && k.monsters[k.partner], done, total, next = upNext(rec), i, line, alertText = '', pips = '';
+    var k = state.kids[kid], rec = R.getRec(state, kid, today), m = k.partner && k.monsters[k.partner], done, total, next = upNext(rec), i, line, alertText = '', note = '', pips = '';
     if (!m) {
       return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-hog">' + festive() + '<span class="sign">' + esc(nameOf(kid)) + '</span><span class="stand">' + foot(PIXELS.egg[0].rows[0].length / 2, narrow() ? 4 : 7, pix(PIXELS.egg[0], narrow() ? 4 : 7)) + '</span><span class="card"><b>첫 짝꿍을 골라요</b><span class="next">눌러서 몬스터를 만나 보세요</span></span></span></button>';
     }
@@ -401,8 +486,9 @@
     if (k.naming) { alertText = '이름을 지어 주세요'; }
     else if (Object.keys(k.monsters).some(function (id) { return R.pendingEvo(k.monsters[id]); })) { alertText = '두근두근, 변하려고 해요'; }
     else if (R.eggReady(k)) { alertText = '알이 깨어나려고 해요'; }
-    return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '" id="room-' + kid + '">' + festive() + pane(kid) + '<span class="sign">' + esc(nameOf(kid)) + '</span>' + crowd(kid, alertText) +
-      '<span class="card"><b>' + esc(nick(k.partner, m)) + '</b>' + (total ? '<span class="pips" aria-hidden="true">' + pips + '</span><span class="count">' + total + '개 중 ' + done + '개</span>' : '') + '<span class="next">' + line + '</span>' + (alertText ? '<span class="alert">' + alertText + '</span>' : '') + '</span><span class="say' + (m.stage > 1 ? ' up' : '') + '" id="say-' + kid + '">' + esc(speech(kid)) + '</span></span></button>';
+    if (!alertText && presents(kid).length) { note = '아침 선물 도착!'; }
+    return '<button type="button" class="kidroom" data-act="kid" data-a="' + kid + '"><span class="wall w-' + k.partner + '" id="room-' + kid + '">' + festive() + pane(kid) + '<span class="sign">' + esc(nameOf(kid)) + '</span>' + things(kid) + crowd(kid, alertText) +
+      '<span class="card"><b>' + esc(nick(k.partner, m)) + '</b>' + (total ? '<span class="pips" aria-hidden="true">' + pips + '</span><span class="count">' + total + '개 중 ' + done + '개</span>' : '') + '<span class="next">' + line + '</span>' + (alertText || note ? '<span class="alert">' + (alertText || note) + '</span>' : '') + '</span><span class="say' + (m.stage > 1 || R.wearing(k).h ? ' up' : '') + '" id="say-' + kid + '">' + esc(speech(kid)) + '</span></span></button>';
   }
   /* 방 바로 아래에 그 아이의 오늘 일정. 아빠와 엄마 일정은 부모 앱에서만 본다 */
   function dayNote(kid) {
@@ -475,7 +561,7 @@
     else if (st.need && st.done >= st.need) { msg = '오늘은 성공! 남은 것도 할 수 있으면 해 봐요.'; }
     else if (st.need) { msg = (st.need - st.done) + '개만 더 하면 오늘은 성공이에요.'; }
     else { msg = '기한이 넉넉한 미션이에요. 할 수 있을 때 해 봐요.'; }
-    return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '" id="room-' + kid + '">' + festive() + pane(kid).replace('<span', '<button type="button" aria-label="창밖 보기"').replace('</span>', '</button>') + '<p class="bubble" id="say-' + kid + '"' + (ui.say ? ' role="status"' : '') + '>' + esc(ui.say || speech(kid)) + '</p>' + crowd(kid) + '</div>' + powerBtn(kid) +
+    return top(esc(nameOf(kid)) + '의 방', btn('book', '도감', { a: kid })) + '<main class="two"><section class="left"><div class="wall big w-' + k.partner + '" id="room-' + kid + '">' + festive() + pane(kid).replace('<span', '<button type="button" aria-label="창밖 보기"').replace('</span>', '</button>') + '<p class="bubble" id="say-' + kid + '"' + (ui.say ? ' role="status"' : '') + '>' + esc(ui.say || speech(kid)) + '</p>' + things(kid) + crowd(kid) + '</div>' + powerBtn(kid) + boxPanel(kid) +
       '<div class="panel"><h2>' + esc(nick(k.partner, m)) + (m.name ? ' <small>' + species(k.partner).stages[m.stage - 1].name + '</small>' : '') + '</h2>' +
       (pr.next === null ? '<p>황금 테두리까지 다 자랐어요. 확인 ' + m.count + '번!</p>' : bar(pr.ratio, 0, '확인 ' + m.count + '번') + '<p>확인 <b>' + pr.left + '번</b> 더 받으면 ' + (m.stage === 3 ? '황금 테두리가 생겨요' : '진화해요') + '</p>') + '</div>' +
       shardBox(kid) + (ev.length ? '<div class="panel"><h2>온 가족 일정</h2>' + eventList(ev) + '</div>' : '') + '</section>' +
@@ -617,8 +703,18 @@
         (mine.length ? '<ul class="asks">' + mine.map(askRow).join('') + '</ul>' : '<p class="empty">기다리는 일이 없어요.</p>') +
         (left.length ? '<h3>아직 안 한 일 <small>' + left.length + '개</small></h3><ul class="chips">' + left.map(function (x) { return '<li>' + esc(x.title) + (rec.redo[R.keyOf(x)] ? ' <em>다시 하는 중</em>' : '') + '</li>'; }).join('') + '</ul>' : '') +
         (oks.length ? foldBtn('ok-' + kid, '오늘 확인한 일 ' + oks.length + '개') + (!ui['ok-' + kid] ? '' : '<ul class="items">' + oks.map(function (x) { return '<li><span class="what">' + esc(x.title) + '</span>' + btn('cancel', '취소', { a: kid + '|' + today, b: R.keyOf(x), attr: ' aria-label="' + esc(x.title) + ' 확인 취소"' }) + '</li>'; }).join('') + '</ul>') : '') + '</section>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' + couponAsk();
   };
+  /* 아이들이 받은 쿠폰. 들어주었으면 썼다고 표시한다 */
+  function couponAsk() {
+    var out = '', used = [];
+    R.KIDS.forEach(function (kid) { (state.kids[kid].coupons || []).forEach(function (c) {
+      var row = '<li><div class="what"><b>' + esc(c.t) + '</b><span>' + esc(nameOf(kid)) + ', ' + dateText(c.d) + (c.o ? '' : ', 아직 안 열었어요') + '</span></div>' + btn('coupon', c.u ? '되돌리기' : '썼어요', { a: kid, b: c.d, cls: c.u ? '' : 'main', attr: ' aria-label="' + esc(nameOf(kid)) + ' ' + esc(c.t) + (c.u ? ' 되돌리기"' : ' 썼어요"') }) + '</li>';
+      if (!c.u) { out += row; } else if (c.u >= R.addDays(today, -7)) { used.push(row); }
+    }); });
+    return out || used.length ? '<section class="panel"><h2>아이들 쿠폰</h2>' + (out ? '<p>약속을 들어준 뒤에 눌러 주세요.</p><ul class="items">' + out + '</ul>' : '<p class="empty">남은 쿠폰이 없어요.</p>') + (used.length ? foldBtn('used', '최근에 쓴 쿠폰 ' + used.length + '장') + (ui.used ? '<ul class="items">' + used.join('') + '</ul>' : '') : '') + '</section>' : '';
+  }
+  ACT.coupon = function (kid, d) { var c = (state.kids[kid].coupons || []).filter(function (x) { return x.d === d; })[0]; if (!c || quick()) { return; } c.u = c.u ? '' : today; save(); render(); toast(c.u ? '쓴 쿠폰으로 옮겼어요.' : '다시 쓸 수 있는 쿠폰이 됐어요.'); };
   /* 누르면 줄이 당겨 올라오므로, 두 번 누름이 다음 일까지 확인하지 않게 잠깐 쉰다 */
   function quick() { var t = Date.now(), q = t - lastOk < 450; if (!q) { lastOk = t; } return q; }
   function titleOf(p, key) { var i, l = R.getRec(state, p[0], p[1]).list; for (i = 0; i < l.length; i++) { if (R.keyOf(l[i]) === key) { return l[i].title; } } return ''; }
@@ -729,7 +825,7 @@
     }
     return '<div class="panel"><h2>기기 함께 쓰기</h2><p id="sync-line" role="status">' + syncLine() + '</p><div class="row">' + btn('sync', '지금 맞추기', { cls: 'main' }) + btn('unlink', '연결 끊기') + '</div></div>';
   }
-  function safe() { return !ui.modal && !performing() && ['home', 'choose', 'kid', 'book', 'admin'].indexOf(ui.view) >= 0 && Date.now() - last > 700; }
+  function safe() { return !ui.modal && !performing() && ['home', 'choose', 'kid', 'book', 'deco', 'admin'].indexOf(ui.view) >= 0 && Date.now() - last > 700; }
   /* 새로 고침: 시트와 바로 맞추고, 새 판이 올라왔으면 새로 연다 */
   var asked = false;
   function refreshBtn() { return btn('refresh', asked ? '맞추는 중' : '새로 고침', { off: asked }); }
@@ -806,6 +902,7 @@
     var n = state.settings.names, g = state.settings.goal;
     return '<div class="cols"><section><div class="panel"><h2>이름</h2><div class="pair"><div>' + field('dad', '아빠', n.dad, ' maxlength="10"') + '</div><div>' + field('mom', '엄마', n.mom, ' maxlength="10"') + '</div><div>' + field('k1', '첫째', n.k1, ' maxlength="10"') + '</div><div>' + field('k2', '둘째', n.k2, ' maxlength="10"') + '</div></div>' + btn('save-names', '이름 저장', { cls: 'main' }) + '</div>' +
       '<div class="panel"><h2>공동 목표</h2>' + (R.goalReached(state) ? '<p class="warn">목표를 채웠어요! 약속을 함께 즐긴 뒤 새 목표를 시작하세요. 넘친 ' + (state.goalDone - g.target) + '개는 이어져요.</p>' : '<p>지금 ' + Math.max(0, state.goalDone) + ' / ' + g.target + '개</p>') + field('goal', '무엇을 할까요', g.title, ' maxlength="30"') + field('target', '모을 미션 수', g.target, ' maxlength="3" inputmode="numeric"') + '<p class="err" id="goal-err" role="alert"></p>' + (R.goalReached(state) ? btn('new-goal', '새 목표 시작', { cls: 'main' }) : btn('save-goal', '목표 저장', { cls: 'main' })) + '</div>' +
+      '<div class="panel"><h2>아침 선물 쿠폰</h2><p>아이마다 일주일에 한 번, 자고 일어난 아침에 쿠폰이 한 장 와 있어요. 전날 은 상자 이상을 받을 만큼(6개) 했을 때만 와요. 비워 두면 오지 않아요.</p><label for="coupons">쿠폰을 한 줄에 하나씩 써 주세요</label><textarea id="coupons" rows="5" data-draft="set:coupons" placeholder="예) 아이스크림 하나">' + esc(draft('set:coupons', R.couponList(state).join('\n'))) + '</textarea>' + btn('save-coupons', '쿠폰 저장', { cls: 'main' }) + '</div>' +
       '<div class="panel"><h2>아이패드 비밀번호</h2><p>아이패드에서 짝꿍을 바꿀 때 써요.</p><label for="p1">새 비밀번호 네 자리</label><input id="p1" type="tel" maxlength="4" autocomplete="off"><label for="p2">한 번 더</label><input id="p2" type="tel" maxlength="4" autocomplete="off"><p class="err" id="pin-err" role="alert"></p>' + btn('save-pin', '비밀번호 바꾸기', { cls: 'main' }) + '</div></section>' +
       '<section>' + syncPanel() + backupPanel() +
       '<div class="panel"><h2>복원</h2><label for="restore">백업 글을 붙여 넣어 주세요</label><textarea id="restore" rows="4" data-draft="restore">' + esc(draft('restore', '')) + '</textarea><p class="err" id="re-err" role="alert"></p>' + btn('restore', '복원하기') + '</div>' +
@@ -816,6 +913,7 @@
     ['dad', 'mom', 'k1', 'k2'].forEach(function (k) { state.settings.names[k] = el(k).value.trim() || R.newState().settings.names[k]; });
     dropSet(['dad', 'mom', 'k1', 'k2']); save(); render(); toast('이름을 저장했어요.');
   };
+  ACT['save-coupons'] = function () { state.settings.coupons = R.cleanTitles(el('coupons').value.split('\n')); dropSet(['coupons']); save(); render(); toast(state.settings.coupons.length ? '쿠폰 ' + state.settings.coupons.length + '가지를 저장했어요.' : '쿠폰을 비웠어요. 아침 선물이 오지 않아요.'); };
   function readGoal() {
     var t = el('goal').value.trim(), n = el('target').value.trim();
     if (!t) { el('goal-err').textContent = '무엇을 할지 써 주세요.'; return null; }

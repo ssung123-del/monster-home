@@ -293,3 +293,17 @@ label { display: block; margin: 10px 0 4px; font-weight: 700; }
   .tabs { flex-wrap: wrap; } .tabs .btn { margin: 0 0 -4px -4px; } .tabs .btn:first-child { margin-left: -4px; } .tabs { padding-left: 4px; margin-bottom: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .hop svg, .shake svg, .throb svg, .crowd .walk svg, .zz i, .ny-pouch, .snack, .peek, .cross, .hit svg { animation: none; } }
+
+/* 꾸미기와 선물 */
+.toys { position: absolute; z-index: 0; left: 0; right: 0; bottom: 0; top: 0; pointer-events: none; } .toy { position: absolute; bottom: 44px; } .toy svg, .present svg { display: block; } .wall.big .toy svg { margin: 0; } .toy.t0 { left: 2%; } .toy.t1 { left: 40%; } .toy.t2 { right: 2%; }
+.kidroom .toy.t1 { left: 17%; } .kidroom .toy.t2 { left: 34%; right: auto; }
+.present { position: absolute; z-index: 2; right: 4px; bottom: 2px; padding: 4px; border: 0; background: none; } 
+.left .gifts { flex-wrap: nowrap; padding: 8px 12px; } .left .gifts p { flex: 1; margin: 0 8px; white-space: normal; font-size: 16px; line-height: 22px; } .gifts p b { display: block; font-size: 18px; line-height: 24px; } .gifts > svg { flex: none; }
+.stage .plate { padding: 20px 28px; background: #fff6df; border: 4px solid #1f2d5c; } .stage .chest { height: auto; margin: 24px 0; } .stage .btn + .btn { margin-top: 12px; }
+.ticket { margin: 24px 0; padding: 20px 28px; max-width: 420px; background: #fff6df; color: #1f2d5c; border: 4px dashed #dfa51f; box-shadow: 0 0 0 4px #1f2d5c; } .ticket small { display: block; font-size: 16px; } .ticket b { display: block; font: 700 30px/40px var(--px); }
+.decos .wall.big { margin-bottom: 12px; } .wardrobe { display: grid; grid-template-columns: repeat(4, 1fr); grid-gap: 8px; margin: 6px 0 14px; }
+.wear { display: block; width: 100%; height: 100%; min-height: 104px; padding: 8px 4px; background: var(--paper); border: 4px solid var(--line); text-align: center; } .wear .pic { display: flex; height: 64px; align-items: center; justify-content: center; } .wear .pic svg { max-width: 100%; max-height: 64px; } .wear b { display: block; font: 700 16px/20px var(--px); } .wear.on { background: var(--yellow); color: var(--navy); } .wear[disabled] { opacity: 1; border-style: dashed; }
+.coupons li { margin: 6px 0; padding: 8px 12px; background: var(--paper); border: 4px dashed var(--line); font: 700 18px/24px var(--px); }
+@media (max-width: 699px) { .wardrobe { grid-template-columns: 1fr 1fr 1fr; } .left .gifts { order: 1; } .gifts { flex-wrap: nowrap; } .kidroom .toy.t2 { display: none; } .kidroom .wall { min-height: 392px; } }
+.present.second { right: 76px; } .gifts p small { display: block; font-size: 16px; line-height: 20px; }
+.gifts .btn { white-space: nowrap; flex: none; } 
