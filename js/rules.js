@@ -181,7 +181,7 @@ var Rules = (function () {
   /* 꾸미기는 정한 확률로 나온다. 아이의 첫 상자에서는 꼭 나온다. 금 상자에서 나오면 절반은 금 상자에만 있는 것 */
   function openBox(s, kid, date, pool, random) {
     var t = boxTier(s, kid, date), r = getRec(s, kid, date), k = s.kids[kid], have = k.items || [], l = [];
-    function fresh(x) { return have.indexOf(x) < 0; }
+    function fresh(x) { return have.indexOf(x) < 0 && !(k.coupons || []).some(function (c) { return c.i === x && !c.o; }); } /* 부모가 보내 아직 안 연 것도 뺀다 */
     if (!t || r.box) { return null; }
     if (!have.length || random() * 100 < RATES[giftSet(s).rate][t - 1]) {
       if (t === 3 && random() < 0.5) { l = pool.gold.filter(fresh); }

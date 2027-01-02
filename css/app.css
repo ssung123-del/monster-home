@@ -310,3 +310,4 @@ label { display: block; margin: 10px 0 4px; font-weight: 700; }
 .admin .panel + .panel { margin-top: 0; } .admin .wardrobe { grid-template-columns: repeat(4, 1fr); } .admin .wear { min-height: 92px; } .admin .wear .pic { height: 52px; }
 @media (max-width: 699px) { .admin .wardrobe { grid-template-columns: 1fr 1fr 1fr; max-height: 336px; overflow-y: auto; -webkit-overflow-scrolling: touch; } }
 .stage.night .btn:not(.main) { background: #fffdf5; color: #1f2d5c; border-color: #1f2d5c; box-shadow: inset 0 -4px 0 #e8dfc6; } .admin textarea + .btn { margin-top: 12px; }
+.stage.night { overflow: hidden; }

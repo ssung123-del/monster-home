@@ -54,7 +54,7 @@
     if (sync && sync.on()) { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 400); }
     return ok;
   }
-  function saveDraft(k, v) { if (v === null || v === '') { delete drafts[k]; } else { drafts[k] = v; } Store.saveDrafts(drafts); }
+  function saveDraft(k, v) { if (v === null || (v === '' && k.indexOf('set:') !== 0)) { delete drafts[k]; } /* 설정 칸은 비운 것도 기억한다 */ else { drafts[k] = v; } Store.saveDrafts(drafts); }
   function draft(k, d) { return drafts.hasOwnProperty(k) ? drafts[k] : d; }
   function toast(t) {
     toastBox.textContent = t; toastBox.className = 'on';
@@ -93,9 +93,11 @@
     go('kid', { kid: kid, say: say });
   }
   function render() {
-    var a = document.activeElement, key = a && a.getAttribute && a.getAttribute('data-act') ? [a.getAttribute('data-act'), a.getAttribute('data-a'), a.getAttribute('data-b')].join('~') : null, all, i, b;
+    var a = document.activeElement, key = a && a.getAttribute && a.getAttribute('data-act') ? [a.getAttribute('data-act'), a.getAttribute('data-a'), a.getAttribute('data-b')].join('~') : null, all, i, b, list;
+    list = app.querySelector('.admin .wardrobe'); i = list && ui.view === 'admin' ? list.scrollTop : 0;
     app.className = 'v-' + ui.view;
     app.innerHTML = (saveFailed ? '<p class="alarm" role="alert">지금은 저장이 되지 않아요. 사파리의 개인정보 보호 모드를 끄고 다시 열어 주세요.</p>' : '') + VIEWS[ui.view]();
+    if (i && (list = app.querySelector('.admin .wardrobe'))) { list.scrollTop = i; }
     if (AFTER[ui.view]) { AFTER[ui.view](); }
     if (key) {
       all = app.querySelectorAll('[data-act]');
@@ -427,9 +429,10 @@
   };
   function treat() { return Fun.SNACKS[R.weekday(today) % Fun.SNACKS.length]; }
   ACT.unbox = function () { var b = ui.got || !boxOpen(ui.kid) ? null : R.openBox(state, ui.kid, boxDay(), Deco.pool(), Math.random); if (!b) { openKid(ui.kid); return; } ui.got = b; save(); render(); };
+  function wears(kid, x) { var w = R.wearing(state.kids[kid]); return x.slot === 't' ? w.t.indexOf(x.id) >= 0 : w[x.slot] === x.id; }
   function boxDone(on) {
     var b = ui.got, kid = ui.kid, x = Deco.item(b.i);
-    if (on && x && (x.slot === 't' ? R.wearing(state.kids[kid]).t.indexOf(x.id) < 0 : true)) { R.putOn(state.kids[kid], x.slot, x.id); save(); }
+    if (on && x && !wears(kid, x)) { R.putOn(state.kids[kid], x.slot, x.id); save(); }
     openKid(kid, on ? (x.slot === 't' ? '우아, 내 방이 멋져졌어!' : '어때? 잘 어울려?') : '고마워! 어제도 멋졌어.'); if (b.t > 1) { party(kid); } else if (!x) { feed(kid, treat(), false); }
   }
   ACT['box-on'] = function () { if (ui.got) { boxDone(true); } };
@@ -456,7 +459,7 @@
     return '<div class="stage night"><h1>쿠폰이 나왔어요!</h1><div class="ticket hop"><small>' + esc(nameOf(ui.kid)) + '의 쿠폰</small><b>' + esc(ui.got.t) + '</b></div><p>' + note + '쓰고 싶을 때 엄마 아빠에게 말해요. 꾸미기 화면에 모아 둘게요.</p>' + btn('gift-ok', '신난다!', { cls: 'main' }) + '</div>';
   };
   ACT.ungift = function () { var c = ui.got ? null : newGift(ui.kid); if (!c) { openKid(ui.kid); return; } ui.got = R.takeGift(state, ui.kid, R.giftKey(c), today); save(); render(); };
-  ACT['gift-on'] = function () { var x = ui.got && Deco.item(ui.got.i); if (x) { R.putOn(state.kids[ui.kid], x.slot, x.id); save(); } openKid(ui.kid, '어때? 멋지지?'); hopAll(ui.kid); };
+  ACT['gift-on'] = function () { var x = ui.got && Deco.item(ui.got.i); if (x && !wears(ui.kid, x)) { R.putOn(state.kids[ui.kid], x.slot, x.id); save(); } openKid(ui.kid, '어때? 멋지지?'); hopAll(ui.kid); };
   ACT['gift-ok'] = function () { openKid(ui.kid, ui.got && ui.got.p ? '고맙다고 꼭 말하자!' : '산타가 다녀갔나 봐!'); hopAll(ui.kid); };
 
   /* ---- 꾸미기 방 ---- */
@@ -595,7 +598,9 @@
     unleash(kid, false, 'p'); saveDraft('pw:' + kid, now); powerTick();
   };
   function powerTick() { var b = app.querySelector('.pw-go'), t; if (b) { t = powerLabel(ui.kid); if (b.textContent !== t) { b.textContent = t; b.disabled = t !== '필살기!'; } } }
+  var tapped = { key: '', at: 0 }; /* 빠르게 두 번 눌러 체크가 바로 풀리지 않게 */
   ACT.check = function (key) {
+    if (tapped.key === ui.kid + key && Math.abs(Date.now() - tapped.at) < 500) { return; } tapped = { key: ui.kid + key, at: Date.now() };
     var kid = ui.kid, k = state.kids[kid], rec = R.getRec(state, kid, today), lines, on, item, all;
     if (!R.toggle(state, kid, today, key)) { return; }
     save();
@@ -749,7 +754,7 @@
   function grouped(kind) {
     var all = state[kind].map(function (x, i) { return { x: x, i: i }; }).sort(function (a, b) { var p = rank(a.x), q = rank(b.x); return p < q ? -1 : p > q ? 1 : a.i - b.i; });
     function old(r) { return !!endOf(r.x) && endOf(r.x) < today; }
-    function rows(l, who) { return '<ul class="items slim">' + l.map(function (r) { return '<li><span class="what">' + (who ? esc(nameOf(r.x.who)) + ' ' : '') + brief(r.x) + '</span>' + btn('del', '삭제', { a: kind, b: r.i, attr: ' aria-label="' + esc(r.x.title) + ' 삭제"' }) + '</li>'; }).join('') + '</ul>'; }
+    function rows(l, who) { return '<ul class="items slim">' + l.map(function (r) { return '<li><span class="what">' + (who ? esc(nameOf(r.x.who)) + ' ' : '') + brief(r.x) + '</span>' + btn('del', '삭제', { a: kind, b: Sync.canon(r.x), attr: ' aria-label="' + esc(r.x.title) + ' 삭제"' }) + '</li>'; }).join('') + '</ul>'; }
     var gone = all.filter(old);
     return ['k1', 'k2', 'both', 'all', 'dad', 'mom'].map(function (w) {
       var l = all.filter(function (r) { return r.x.who === w && !old(r); });
@@ -796,7 +801,8 @@
     openModal({ title: W + ' 전체를 바꿀까요?', body: '지금 있는 ' + state[kind].length + '개를 지우고 ' + list.length + '개로 바꿔요.' + (kind === 'missions' ? ' 대상, 시간대, 이름이 같은 미션은 오늘 체크가 남아요.' : ''), yes: '전체 바꾸기', act: function () { changeList(kind, list); setBulk(kind, null); toast(W + ' 전체를 바꿨어요.'); } });
   };
   ACT['bulk-undo'] = function (kind) { state[kind] = state.prev[kind]; state.prev[kind] = null; R.syncDay(state, today); save(); render(); toast('되돌렸어요.'); };
-  ACT.del = function (kind, i) { var t = state[kind][+i].title; changeList(kind, state[kind].filter(function (x, j) { return j !== +i; })); render(); toast('"' + t + '" 삭제. 위의 버튼으로 되돌릴 수 있어요.'); };
+  /* 순서가 아니라 내용으로 찾는다. 글을 쓰는 동안 다른 기기에서 목록이 바뀌었을 수 있다 */
+  ACT.del = function (kind, key) { var i = state[kind].map(Sync.canon).indexOf(key), t; if (i < 0) { render(); return; } t = state[kind][i].title; changeList(kind, state[kind].filter(function (x, j) { return j !== i; })); render(); toast('"' + t + '" 삭제. 위의 버튼으로 되돌릴 수 있어요.'); };
 
   function field(id, label, value, attr) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" type="text" autocomplete="off" data-draft="set:' + id + '" value="' + esc(draft('set:' + id, value)) + '"' + (attr || '') + '>'; }
   /* ---- 기기 함께 쓰기 ---- */
@@ -839,6 +845,7 @@
         state = R.normalize(s); R.syncDay(state, today); Store.save(state);
         if (Sync.canon(state) === before) { return; }
         if (ui.view === 'choose' && state.kids[ui.kid].partner) { go('home'); return; }
+        if (ui.view === 'deco' && !state.kids[ui.kid].partner) { go('home'); return; }
         if (ui.view === 'kid') { cheer(old); return; }
         if (!typing) { render(); }
       },
@@ -899,7 +906,7 @@
   function kidGifts(kid) {
     var r = R.getRec(state, kid, boxDay()), t = R.boxTier(state, kid, boxDay()), n = R.boxTier(state, kid, today), more = R.boxMore(state, kid, today), have = state.kids[kid].items || [], x, out;
     x = r && r.box && Deco.item(r.box.i);
-    out = '<li><div class="what"><b>오늘 아침</b><span>' + (!r || !t || boxDay() < BOX_FROM ? '상자가 없어요' : Deco.TIERS[t] + (r.box ? ', ' + (x ? x.name + ' 나옴' : '간식 나옴') : ', 아직 안 열었어요')) + '</span></div></li>' +
+    out = '<li><div class="what"><b>오늘 아침</b><span>' + (!r || !(r.box || t) || boxDay() < BOX_FROM ? '상자가 없어요' : Deco.TIERS[r.box ? r.box.t : t] + (r.box ? ', ' + (x ? x.name + ' 나옴' : '간식 나옴') : ', 아직 안 열었어요')) + '</span></div></li>' +
       '<li><div class="what"><b>내일 아침</b><span>' + (n ? '지금은 ' + Deco.TIERS[n] + (more ? ', ' + more + '개 더 하면 ' + Deco.TIERS[n + 1] : '') : '아직 한 일이 없어요') + '</span></div></li>';
     coupons(kid).filter(function (c) { return c.p && !c.o; }).forEach(function (c) { out += '<li><div class="what"><b>보낸 선물: ' + esc(c.t) + '</b><span>' + (c.d > today ? '내일 아침 도착' : '도착함, 아직 안 열었어요') + '</span></div>' + btn('gift-drop', '거두기', { a: kid, b: R.giftKey(c), attr: ' aria-label="' + esc(c.t) + ' 거두기"' }) + '</li>'; });
     return '<div class="panel"><h2>' + esc(nameOf(kid)) + ' <small>꾸미기 ' + Deco.ITEMS.length + '개 중 ' + have.length + '개</small></h2><ul class="items">' + out + '</ul>' + (have.length ? foldBtn('have-' + kid, '모은 꾸미기') + (ui['have-' + kid] ? '<ul class="chips">' + have.map(function (id) { var d = Deco.item(id); return d ? '<li>' + d.name + '</li>' : ''; }).join('') + '</ul>' : '') : '') + '</div>';
@@ -1024,7 +1031,7 @@
     if (sync.on() && !document.hidden && Math.abs(Date.now() - lastSync) > (sync.waiting() && !sync.status().error ? 3000 : SYNC_MS)) { syncNow(); }
     if (!document.hidden && Math.abs(Date.now() - lastBuild) > FRESH_MS) { fresh(); }
     if (!PARENT && Date.now() - last > IDLE_MS && ui.view !== 'home') { last = Date.now(); go('home'); return; }
-    if (changed && ['evo', 'egg', 'name', 'pin'].indexOf(ui.view) < 0) { if (ui.modal) { closeModal(); } render(); }
+    if (changed && ['evo', 'egg', 'name', 'pin', 'box', 'gift'].indexOf(ui.view) < 0) { if (ui.modal) { closeModal(); } render(); }
     else if (tapping !== true && !ui.modal && ui.view === 'home' && !performing() && shownMinute !== clockText(new Date())) { render(); }
   }
   /* 새 판이 올라왔으면 새로 연다: 앱을 열 때, 다시 볼 때, 켜 둔 동안 10분마다, 새로 고침을 누를 때.
