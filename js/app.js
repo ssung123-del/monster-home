@@ -381,7 +381,7 @@
   }
   ACT.guest = function (kid) {
     var g, met;
-    if (!GUEST || GUEST.kid !== kid) { if (ui.view === 'home') { openKid(kid); } return; }
+    if (!GUEST || GUEST.kid !== kid) { if (ui.view === 'home') { openKid(kid); } else if (Date.now() >= (LIFE[kid].busy || 0)) { tell(kid, asleep() ? '쿨쿨... 창밖도 조용해...' : '지금은 아무도 없네. 누가 또 놀러 올까?', 4000); } return; }
     if (GUEST.hit) { return; }
     g = Fun.guest(GUEST.id); met = copyOf(metGuests()); met[g.id] = (met[g.id] || 0) + 1; saveDraft('guests', met);
     GUEST.hit = true; GUEST.until = Date.now() + 2500; el('pane-' + kid).querySelector('.' + g.way).classList.add('hit');

@@ -253,8 +253,8 @@ label { display: block; margin: 10px 0 4px; font-weight: 700; }
 .bubble.dream { background: #e4dcff; border-color: #6a5ab0; border-radius: 16px; } .bubble.dream:before { width: 12px; background: #6a5ab0; } .bubble.dream:after { bottom: -24px; width: 8px; background: #6a5ab0; }
 .baby .zz, .friend .zz { font-size: 18px; margin-left: 20px; }
 
-/* 창밖 손님: 창문 그림의 유리 자리(6~25, 6~23칸)에서 움직이고 창틀이 앞을 가린다 */
-.pane { visibility: hidden; position: absolute; left: 112px; top: 28px; width: 128px; height: 128px; padding: 0; border: 0; background: none; } .big .pane { left: 8px; top: 60px; } .pane.on { visibility: visible; }
+/* 창밖 손님: 창문 그림의 유리 자리(6~25, 6~23칸)에서 움직이고 창틀이 앞을 가린다. 창틀은 손님이 없어도 늘 있다. 올 때만 덮으면 창문이 생겼다 사라지는 것처럼 보인다 */
+.pane { position: absolute; left: 112px; top: 28px; width: 128px; height: 128px; padding: 0; border: 0; background: none; } .big .pane { left: 8px; top: 60px; }
 .pane:after { content: ""; position: absolute; left: 0; top: 0; width: 128px; height: 128px; background: url(../img/frame-day.png) 0 0 / 128px 128px no-repeat; image-rendering: -webkit-optimize-contrast; image-rendering: pixelated; } .night .pane:after, .w-cloud .pane:after { background-image: url(../img/frame-night.png); }
 .glass { position: absolute; left: 24px; top: 24px; width: 80px; height: 68px; overflow: hidden; } .peek, .cross { position: absolute; left: 12px; top: 10px; }
 .peek { animation: peek 25s steps(1) both; } .cross { animation: cross 25s steps(60) both; } .hit svg { animation: hop .5s steps(6) 2; }
